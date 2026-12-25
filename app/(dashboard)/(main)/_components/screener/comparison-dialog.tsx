@@ -587,7 +587,7 @@ export function ComparisonDialog({
               </div>
               {renderMetricRow("Current Price", dataA.price, dataB.price, (v) => `$${v.toFixed(2)}`, false)}
               {renderMetricRow("P/E Ratio", dataA.peRatio, dataB.peRatio, (v) => `${v.toFixed(1)}x`, false)}
-              {renderMetricRow("FCF Yield", dataA.fcfYield, dataB.fcfYield, (v) => `${(v * 100).toFixed(1)}%`, true)}
+              {renderMetricRow("FCF Yield", dataA.fcfYield, dataB.fcfYield, (v) => `${v.toFixed(1)}%`, true)}
               {renderMetricRow(
                 "Market Cap / AUM",
                 dataA.marketCapOrAssets,
@@ -599,7 +599,7 @@ export function ComparisonDialog({
               <div className="bg-muted/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
                 Dividends & Cash Return
               </div>
-              {renderMetricRow("Dividend Yield", dataA.divYield, dataB.divYield, (v) => `${(v * 100).toFixed(2)}%`, true)}
+              {renderMetricRow("Dividend Yield", dataA.divYield, dataB.divYield, (v) => `${v.toFixed(2)}%`, true)}
               {renderMetricRow("5-Year Dividend CAGR", dataA.divCagr5y, dataB.divCagr5y, (v) => `${v.toFixed(1)}%`, true)}
               {renderMetricRow("Payout Ratio", dataA.payoutRatio, dataB.payoutRatio, (v) => `${v.toFixed(1)}%`, false)}
 
@@ -608,12 +608,12 @@ export function ComparisonDialog({
               </div>
               {renderMetricRow("Operating Margin", dataA.operatingMargins, dataB.operatingMargins, (v) => `${v.toFixed(1)}%`, true)}
               {renderMetricRow("Return on Equity (ROE)", dataA.roe, dataB.roe, (v) => `${v.toFixed(1)}%`, true)}
-              {renderMetricRow("Expense Ratio (Fees)", dataA.expenseRatio, dataB.expenseRatio, (v) => `${(v * 100).toFixed(2)}%`, false)}
+              {renderMetricRow("Expense Ratio (Fees)", dataA.expenseRatio, dataB.expenseRatio, (v) => `${v.toFixed(2)}%`, false)}
               {renderMetricRow("Debt-to-Equity (D/E)", dataA.deRatio, dataB.deRatio, (v) => `${v.toFixed(2)}x`, false)}
               {renderMetricRow("Current Ratio", dataA.currentRatio, dataB.currentRatio, (v) => `${v.toFixed(2)}x`, true)}
               {renderMetricRow("Beta (Volatility)", dataA.beta, dataB.beta, (v) => v.toFixed(2), false)}
               {renderMetricRow("RSI Momentum (14D)", dataA.rsi, dataB.rsi, (v) => v.toFixed(0), false)}
-              {renderMetricRow("1-Year Performance", dataA.oneYearPerf, dataB.oneYearPerf, (v) => `${(v * 100).toFixed(1)}%`, true)}
+              {renderMetricRow("1-Year Performance", dataA.oneYearPerf, dataB.oneYearPerf, (v) => `${v.toFixed(1)}%`, true)}
               {renderMetricRow("Quality Score (0-100)", dataA.qualityScore, dataB.qualityScore, (v) => v.toFixed(0), true)}
             </div>
           </div>

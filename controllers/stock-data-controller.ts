@@ -22,11 +22,18 @@ import {
     inArray,
     ilike,
     isNotNull,
+    exists,
     count,
     sql
 } from "drizzle-orm";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import {
+    NormalizedComparisonItem,
+    normalizeComparisonStock,
+    normalizeComparisonEtf,
+    toNullableNumber,
+} from "@/lib/mappers/asset-normalizer";
 
 export const getMarketNews = async (page: number = 1, limit: number = 20, ticker?: string) => {
     try {
@@ -172,6 +179,87 @@ export const getRSSItems = async (feedId: number) => {
     }
 }
 
+export type SortDirection = "asc" | "desc";
+
+export type EtfSortField =
+    | "symbol"
+    | "etf_name"
+    | "total_assets"
+    | "expense_ratio"
+    | "annual_dividend_yield_pct"
+    | "previous_closing_price"
+    | "ytd_price_change"
+    | "one_year_perf"
+    | "rsi"
+    | "beta"
+    | "pe_ratio";
+
+export type StockSortField =
+    | "ticker"
+    | "name"
+    | "quality_score"
+    | "adaptive_total_score"
+    | "current_price"
+    | "pe_ratio"
+    | "fcf_yield"
+    | "dividend_yield"
+    | "dividend_cagr_5y"
+    | "payout_ratio"
+    | "de_ratio"
+    | "rsi"
+    | "beta"
+    | "total_return"
+    | "market_cap";
+
+export interface EtfScreenerAggregates {
+    total: number;
+    topYield: { symbol: string; value: number } | null;
+    lowestExpense: { symbol: string; value: number } | null;
+    oversoldCount: number;
+    avgYield: number;
+}
+
+export interface StockScreenerAggregates {
+    total: number;
+    topQuality: { symbol: string; value: number } | null;
+    lowestPe: { symbol: string; value: number } | null;
+    oversoldCount: number;
+    doubleGreenCount: number;
+    avgQuality: number;
+}
+
+const ETF_SORT_COLUMNS = {
+    symbol: etfMetadata.symbol,
+    etf_name: etfMetadata.etf_name,
+    total_assets: etfMetadata.total_assets,
+    expense_ratio: etfMetadata.expense_ratio,
+    annual_dividend_yield_pct: etfMetadata.annual_dividend_yield_pct,
+    previous_closing_price: etfMetadata.previous_closing_price,
+    ytd_price_change: etfMetadata.ytd_price_change,
+    one_year_perf: etfMetadata.one_year_perf,
+    rsi: etfMetadata.rsi,
+    beta: etfMetadata.beta,
+    pe_ratio: etfMetadata.pe_ratio,
+} as const;
+
+const STOCK_SORT_COLUMNS = {
+    ticker: fundamentalScores.ticker,
+    name: fundamentalScores.name,
+    quality_score: fundamentalScores.quality_score,
+    adaptive_total_score: fundamentalScores.adaptive_total_score,
+    current_price: fundamentalScores.current_price,
+    pe_ratio: fundamentalScores.pe_ratio,
+    fcf_yield: fundamentalScores.fcf_yield,
+    dividend_yield: fundamentalScores.dividend_yield,
+    dividend_cagr_5y: fundamentalScores.dividend_cagr_5y,
+    payout_ratio: fundamentalScores.payout_ratio,
+    de_ratio: fundamentalScores.de_ratio,
+    rsi: fundamentalScores.rsi,
+    beta: fundamentalScores.beta,
+    total_return: fundamentalScores.total_return,
+    market_cap: fundamentalScores.market_cap,
+} as const;
+
 export const getETFs = async (params: {
     page?: number;
     limit?: number;
@@ -190,6 +278,9 @@ export const getETFs = async (params: {
     beta?: string;
     isLeveraged?: boolean;
     isInverse?: boolean;
+    sortBy?: EtfSortField;
+    sortDir?: SortDirection;
+    includeAggregates?: boolean;
 }) => {
     const {
         page = 1,
@@ -208,7 +299,10 @@ export const getETFs = async (params: {
         rsiMode,
         beta,
         isLeveraged,
-        isInverse
+        isInverse,
+        sortBy,
+        sortDir = "desc",
+        includeAggregates = true,
     } = params;
 
     try {
@@ -233,18 +327,25 @@ export const getETFs = async (params: {
         }
 
         if (sector && sector !== 'All') {
-            const catSubquery = db
-                .select({ symbol: etfCategoryMappings.symbol })
-                .from(etfCategoryMappings)
-                .innerJoin(etfCategories, eq(etfCategoryMappings.category_id, etfCategories.id))
-                .where(or(
-                    eq(etfCategories.name, sector),
-                    eq(etfCategories.slug, sector)
-                ));
+            const catExists = exists(
+                db
+                    .select({ one: sql`1` })
+                    .from(etfCategoryMappings)
+                    .innerJoin(etfCategories, eq(etfCategoryMappings.category_id, etfCategories.id))
+                    .where(
+                        and(
+                            eq(etfCategoryMappings.symbol, etfMetadata.symbol),
+                            or(
+                                eq(etfCategories.name, sector),
+                                eq(etfCategories.slug, sector)
+                            )
+                        )
+                    )
+            );
 
             conditions.push(
                 or(
-                    sql`${etfMetadata.symbol} IN (${catSubquery})`,
+                    catExists,
                     eq(etfMetadata.asset_class, sector),
                     eq(etfMetadata.etf_database_category, sector)
                 )
@@ -316,13 +417,19 @@ export const getETFs = async (params: {
         const effectiveLimit = Math.max(limit, searchTokens.length);
         const offset = (page - 1) * effectiveLimit;
 
+        const sortColumn = sortBy ? ETF_SORT_COLUMNS[sortBy] : etfMetadata.total_assets;
+        const primarySortExpr =
+            sortDir === "asc"
+                ? sql`${sortColumn} ASC NULLS LAST`
+                : sql`${sortColumn} DESC NULLS LAST`;
+
         const orderClause = searchTokens.length > 1
             ? [
                 sql`CASE 
                     WHEN UPPER(${etfMetadata.symbol}) IN (${sql.join(searchTokens.map(t => sql`UPPER(${t})`), sql`, `)}) THEN 0
                     ELSE 1 
                 END`,
-                sql`${etfMetadata.total_assets} DESC NULLS LAST`
+                primarySortExpr
               ]
             : (searchTokens.length === 1
                 ? [
@@ -331,27 +438,104 @@ export const getETFs = async (params: {
                         WHEN UPPER(${etfMetadata.symbol}) LIKE UPPER(${searchTokens[0] + '%'}) THEN 1
                         ELSE 2 
                     END`,
-                    sql`${etfMetadata.total_assets} DESC NULLS LAST`
+                    primarySortExpr
                   ]
-                : [sql`${etfMetadata.total_assets} DESC NULLS LAST`]);
+                : [primarySortExpr]);
 
-        const [etfs, [{ count: totalCount }]] = await Promise.all([
-            db
-                .select()
-                .from(etfMetadata)
-                .where(whereClause)
-                .orderBy(...orderClause)
-                .limit(effectiveLimit)
-                .offset(offset),
-            db
-                .select({ count: count() })
-                .from(etfMetadata)
-                .where(whereClause)
-        ]);
+        const pageQuery = db
+            .select({
+                id: etfMetadata.id,
+                symbol: etfMetadata.symbol,
+                etf_name: etfMetadata.etf_name,
+                asset_class: etfMetadata.asset_class,
+                etf_database_category: etfMetadata.etf_database_category,
+                total_assets: etfMetadata.total_assets,
+                avg_daily_volume: etfMetadata.avg_daily_volume,
+                previous_closing_price: etfMetadata.previous_closing_price,
+                ytd_price_change: etfMetadata.ytd_price_change,
+                one_day_change: etfMetadata.one_day_change,
+                one_week_perf: etfMetadata.one_week_perf,
+                one_month_perf: etfMetadata.one_month_perf,
+                one_year_perf: etfMetadata.one_year_perf,
+                three_year_perf: etfMetadata.three_year_perf,
+                five_year_perf: etfMetadata.five_year_perf,
+                is_inverse: etfMetadata.is_inverse,
+                is_leveraged: etfMetadata.is_leveraged,
+                expense_ratio: etfMetadata.expense_ratio,
+                num_of_holdings: etfMetadata.num_of_holdings,
+                pct_in_top_10: etfMetadata.pct_in_top_10,
+                annual_dividend_rate: etfMetadata.annual_dividend_rate,
+                annual_dividend_yield_pct: etfMetadata.annual_dividend_yield_pct,
+                pe_ratio: etfMetadata.pe_ratio,
+                beta: etfMetadata.beta,
+                rsi: etfMetadata.rsi,
+                tax_form: etfMetadata.tax_form,
+                liquidity_rating: etfMetadata.liquidity_rating,
+                expenses_rating: etfMetadata.expenses_rating,
+                returns_rating: etfMetadata.returns_rating,
+                volatility_rating: etfMetadata.volatility_rating,
+                dividend_rating: etfMetadata.dividend_rating,
+                concentration_rating: etfMetadata.concentration_rating,
+                updated_at: etfMetadata.updated_at,
+                _totalCount: sql<number>`COUNT(*) OVER()`,
+            })
+            .from(etfMetadata)
+            .where(whereClause)
+            .orderBy(...orderClause)
+            .limit(effectiveLimit)
+            .offset(offset);
 
-        const total = Number(totalCount || 0);
+        const aggregatesQuery = includeAggregates
+            ? Promise.all([
+                db
+                    .select({
+                        total: count(),
+                        oversoldCount: sql<number>`COUNT(*) FILTER (WHERE ${etfMetadata.rsi} < 35)`,
+                        avgYield: sql<number>`COALESCE(AVG(${etfMetadata.annual_dividend_yield_pct}), 0)`,
+                    })
+                    .from(etfMetadata)
+                    .where(whereClause),
+                db
+                    .select({
+                        symbol: etfMetadata.symbol,
+                        value: etfMetadata.annual_dividend_yield_pct,
+                    })
+                    .from(etfMetadata)
+                    .where(and(whereClause, isNotNull(etfMetadata.annual_dividend_yield_pct)))
+                    .orderBy(sql`${etfMetadata.annual_dividend_yield_pct} DESC NULLS LAST`)
+                    .limit(1),
+                db
+                    .select({
+                        symbol: etfMetadata.symbol,
+                        value: etfMetadata.expense_ratio,
+                    })
+                    .from(etfMetadata)
+                    .where(and(whereClause, isNotNull(etfMetadata.expense_ratio), gte(etfMetadata.expense_ratio, 0)))
+                    .orderBy(sql`${etfMetadata.expense_ratio} ASC NULLS LAST`)
+                    .limit(1),
+            ])
+            : Promise.resolve(null);
 
-        const serializedEtfs = etfs.map(etf => ({
+        const [etfRows, aggResult] = await Promise.all([pageQuery, aggregatesQuery]);
+
+        const totalFromWindow = etfRows.length > 0 ? Number(etfRows[0]._totalCount || 0) : null;
+        const total = totalFromWindow ?? (aggResult ? Number(aggResult[0][0]?.total || 0) : 0);
+
+        const aggregates: EtfScreenerAggregates | undefined = aggResult
+            ? {
+                total,
+                oversoldCount: Number(aggResult[0][0]?.oversoldCount || 0),
+                avgYield: Number(aggResult[0][0]?.avgYield || 0),
+                topYield: aggResult[1][0]?.value != null
+                    ? { symbol: aggResult[1][0].symbol, value: Number(aggResult[1][0].value) }
+                    : null,
+                lowestExpense: aggResult[2][0]?.value != null
+                    ? { symbol: aggResult[2][0].symbol, value: Number(aggResult[2][0].value) }
+                    : null,
+            }
+            : undefined;
+
+        const serializedEtfs = etfRows.map(({ _totalCount, ...etf }) => ({
             ...etf,
             sector: (etf.etf_database_category && etf.etf_database_category !== 'NaN')
                 ? etf.etf_database_category
@@ -362,11 +546,12 @@ export const getETFs = async (params: {
             etfs: serializedEtfs,
             total,
             page,
-            totalPages: Math.ceil(total / effectiveLimit)
+            totalPages: Math.ceil(total / effectiveLimit),
+            aggregates,
         };
     } catch (error) {
         console.error('Error fetching ETFs:', error);
-        return { etfs: [], total: 0, page: 1, totalPages: 0 };
+        return { etfs: [], total: 0, page: 1, totalPages: 0, aggregates: undefined };
     }
 }
 
@@ -415,6 +600,10 @@ export const getStocks = async (params: {
     minMargin?: number;
     beta?: string;
     rsiMode?: string;
+    sortBy?: StockSortField;
+    sortDir?: SortDirection;
+    includePriceHistory?: boolean;
+    includeAggregates?: boolean;
 }) => {
     const {
         page = 1,
@@ -431,7 +620,11 @@ export const getStocks = async (params: {
         minQuality,
         minMargin,
         beta,
-        rsiMode
+        rsiMode,
+        sortBy,
+        sortDir = "desc",
+        includePriceHistory = true,
+        includeAggregates = true,
     } = params;
 
     try {
@@ -519,13 +712,19 @@ export const getStocks = async (params: {
         const effectiveLimit = Math.max(limit, searchTokens.length);
         const offset = (page - 1) * effectiveLimit;
 
+        const sortColumn = sortBy ? STOCK_SORT_COLUMNS[sortBy] : fundamentalScores.quality_score;
+        const primarySortExpr =
+            sortDir === "asc"
+                ? sql`${sortColumn} ASC NULLS LAST`
+                : sql`${sortColumn} DESC NULLS LAST`;
+
         const orderClause = searchTokens.length > 1
             ? [
                 sql`CASE 
                     WHEN UPPER(${fundamentalScores.ticker}) IN (${sql.join(searchTokens.map(t => sql`UPPER(${t})`), sql`, `)}) THEN 0
                     ELSE 1 
                 END`,
-                sql`${fundamentalScores.quality_score} DESC NULLS LAST`
+                primarySortExpr
               ]
             : (searchTokens.length === 1
                 ? [
@@ -534,42 +733,130 @@ export const getStocks = async (params: {
                         WHEN UPPER(${fundamentalScores.ticker}) LIKE UPPER(${searchTokens[0] + '%'}) THEN 1
                         ELSE 2 
                     END`,
-                    sql`${fundamentalScores.quality_score} DESC NULLS LAST`
+                    primarySortExpr
                   ]
-                : [sql`${fundamentalScores.quality_score} DESC NULLS LAST`]);
+                : [primarySortExpr]);
 
-        const [stocks, [{ count: totalCount }]] = await Promise.all([
-            db
-                .select()
+        const baseSelection = {
+            ticker: fundamentalScores.ticker,
+            name: fundamentalScores.name,
+            sector: fundamentalScores.sector,
+            pe_ratio: fundamentalScores.pe_ratio,
+            revenue_growth: fundamentalScores.revenue_growth,
+            dividend_yield: fundamentalScores.dividend_yield,
+            payout_ratio: fundamentalScores.payout_ratio,
+            beta: fundamentalScores.beta,
+            market_cap: fundamentalScores.market_cap,
+            roe: fundamentalScores.roe,
+            de_ratio: fundamentalScores.de_ratio,
+            dividend_cagr_5y: fundamentalScores.dividend_cagr_5y,
+            eps_growth_5y: fundamentalScores.eps_growth_5y,
+            operating_margins: fundamentalScores.operating_margins,
+            current_ratio: fundamentalScores.current_ratio,
+            total_return: fundamentalScores.total_return,
+            fcf_yield: fundamentalScores.fcf_yield,
+            quality_metric: fundamentalScores.quality_metric,
+            safety_metric: fundamentalScores.safety_metric,
+            growth_score: fundamentalScores.growth_score,
+            income_score: fundamentalScores.income_score,
+            quality_score: fundamentalScores.quality_score,
+            dividend_growth_score: fundamentalScores.dividend_growth_score,
+            rsi: fundamentalScores.rsi,
+            adaptive_total_score: fundamentalScores.adaptive_total_score,
+            updated_at: fundamentalScores.updated_at,
+            current_price: fundamentalScores.current_price,
+            prev_close: fundamentalScores.prev_close,
+            one_day_change: fundamentalScores.one_day_change,
+            _totalCount: sql<number>`COUNT(*) OVER()`,
+        };
+
+        const pageQuery = includePriceHistory
+            ? db
+                .select({
+                    ...baseSelection,
+                    price_history: fundamentalScores.price_history,
+                })
                 .from(fundamentalScores)
                 .where(whereClause)
                 .orderBy(...orderClause)
                 .limit(effectiveLimit)
-                .offset(offset),
-            db
-                .select({ count: count() })
+                .offset(offset)
+            : db
+                .select(baseSelection)
                 .from(fundamentalScores)
                 .where(whereClause)
-        ]);
+                .orderBy(...orderClause)
+                .limit(effectiveLimit)
+                .offset(offset);
 
-        const total = Number(totalCount || 0);
+        const aggregatesQuery = includeAggregates
+            ? Promise.all([
+                db
+                    .select({
+                        total: count(),
+                        oversoldCount: sql<number>`COUNT(*) FILTER (WHERE ${fundamentalScores.rsi} < 35)`,
+                        doubleGreenCount: sql<number>`COUNT(*) FILTER (WHERE ${fundamentalScores.quality_score} > 80 AND ${fundamentalScores.rsi} < 35)`,
+                        avgQuality: sql<number>`COALESCE(AVG(${fundamentalScores.quality_score}), 0)`,
+                    })
+                    .from(fundamentalScores)
+                    .where(whereClause),
+                db
+                    .select({
+                        symbol: fundamentalScores.ticker,
+                        value: fundamentalScores.quality_score,
+                    })
+                    .from(fundamentalScores)
+                    .where(and(whereClause, isNotNull(fundamentalScores.quality_score)))
+                    .orderBy(sql`${fundamentalScores.quality_score} DESC NULLS LAST`)
+                    .limit(1),
+                db
+                    .select({
+                        symbol: fundamentalScores.ticker,
+                        value: fundamentalScores.pe_ratio,
+                    })
+                    .from(fundamentalScores)
+                    .where(and(whereClause, isNotNull(fundamentalScores.pe_ratio), gte(fundamentalScores.pe_ratio, 0.01)))
+                    .orderBy(sql`${fundamentalScores.pe_ratio} ASC NULLS LAST`)
+                    .limit(1),
+            ])
+            : Promise.resolve(null);
 
-        // Convert BigInt to Number for serialization if needed
-        const serializedStocks = stocks.map(stock => ({
+        const [stockRows, aggResult] = await Promise.all([pageQuery, aggregatesQuery]);
+
+        const totalFromWindow = stockRows.length > 0 ? Number(stockRows[0]._totalCount || 0) : null;
+        const total = totalFromWindow ?? (aggResult ? Number(aggResult[0][0]?.total || 0) : 0);
+
+        const aggregates: StockScreenerAggregates | undefined = aggResult
+            ? {
+                total,
+                oversoldCount: Number(aggResult[0][0]?.oversoldCount || 0),
+                doubleGreenCount: Number(aggResult[0][0]?.doubleGreenCount || 0),
+                avgQuality: Number(aggResult[0][0]?.avgQuality || 0),
+                topQuality: aggResult[1][0]?.value != null
+                    ? { symbol: aggResult[1][0].symbol, value: Number(aggResult[1][0].value) }
+                    : null,
+                lowestPe: aggResult[2][0]?.value != null
+                    ? { symbol: aggResult[2][0].symbol, value: Number(aggResult[2][0].value) }
+                    : null,
+            }
+            : undefined;
+
+        const serializedStocks = stockRows.map(({ _totalCount, ...stock }) => ({
             ...stock,
-            operating_margins: stock.operating_margins ? Number(stock.operating_margins) : null,
-            quality_metric: stock.quality_metric ? Number(stock.quality_metric) : null,
+            operating_margins: toNullableNumber(stock.operating_margins),
+            quality_metric: toNullableNumber(stock.quality_metric),
         }));
 
         return {
             stocks: serializedStocks,
             total,
             page,
-            totalPages: Math.ceil(total / effectiveLimit)
+            totalPages: Math.ceil(total / effectiveLimit),
+            aggregates,
         };
     } catch (error) {
         console.error('Error fetching stocks:', error);
-        return { stocks: [], total: 0, page: 1, totalPages: 0 };
+        return { stocks: [], total: 0, page: 1, totalPages: 0, aggregates: undefined };
     }
 }
 
@@ -700,32 +987,7 @@ export const removeFromWatchlist = async (symbol: string) => {
     }
 }
 
-export interface ComparisonItem {
-    symbol: string;
-    name: string;
-    type: 'STOCK' | 'ETF';
-    sectorOrClass: string;
-    price: number | null;
-    peRatio: number | null;
-    fcfYield: number | null;
-    expenseRatio: number | null;
-    divYield: number | null;
-    divCagr5y: number | null;
-    payoutRatio: number | null;
-    operatingMargins: number | null;
-    roe: number | null;
-    deRatio: number | null;
-    currentRatio: number | null;
-    marketCapOrAssets: number | null;
-    numOfHoldings: number | null;
-    pctInTop10: number | null;
-    rsi: number | null;
-    beta: number | null;
-    oneDayChange: number | null;
-    oneYearPerf: number | null;
-    qualityScore: number | null;
-    adaptiveScore: number | null;
-}
+export type ComparisonItem = NormalizedComparisonItem;
 
 export const getTickerForComparison = async (symbol: string): Promise<ComparisonItem | null> => {
     if (!symbol) return null;
@@ -738,33 +1000,7 @@ export const getTickerForComparison = async (symbol: string): Promise<Comparison
             .limit(1);
 
         if (stocks.length > 0) {
-            const stock = stocks[0];
-            return {
-                symbol: stock.ticker,
-                name: stock.name || '',
-                type: 'STOCK',
-                sectorOrClass: stock.sector || 'Equities',
-                price: stock.prev_close ? Number(stock.prev_close) : (stock.current_price ? Number(stock.current_price) : null),
-                peRatio: stock.pe_ratio ? Number(stock.pe_ratio) : null,
-                fcfYield: stock.fcf_yield ? Number(stock.fcf_yield) : null,
-                expenseRatio: null,
-                divYield: stock.dividend_yield ? Number(stock.dividend_yield) : null,
-                divCagr5y: stock.dividend_cagr_5y ? Number(stock.dividend_cagr_5y) : null,
-                payoutRatio: stock.payout_ratio ? Number(stock.payout_ratio) : null,
-                operatingMargins: stock.operating_margins ? Number(stock.operating_margins) : null,
-                roe: stock.roe ? Number(stock.roe) : null,
-                deRatio: stock.de_ratio ? Number(stock.de_ratio) : null,
-                currentRatio: stock.current_ratio ? Number(stock.current_ratio) : null,
-                marketCapOrAssets: stock.market_cap ? Number(stock.market_cap) : null,
-                numOfHoldings: null,
-                pctInTop10: null,
-                rsi: stock.rsi ? Number(stock.rsi) : null,
-                beta: stock.beta ? Number(stock.beta) : null,
-                oneDayChange: stock.one_day_change ? Number(stock.one_day_change) : null,
-                oneYearPerf: stock.total_return ? Number(stock.total_return) : null,
-                qualityScore: stock.quality_score ? Number(stock.quality_score) : null,
-                adaptiveScore: stock.adaptive_total_score ? Number(stock.adaptive_total_score) : null,
-            };
+            return normalizeComparisonStock(stocks[0]);
         }
 
         const etfs = await db
@@ -774,33 +1010,7 @@ export const getTickerForComparison = async (symbol: string): Promise<Comparison
             .limit(1);
 
         if (etfs.length > 0) {
-            const etf = etfs[0];
-            return {
-                symbol: etf.symbol,
-                name: etf.etf_name || '',
-                type: 'ETF',
-                sectorOrClass: etf.etf_database_category || etf.asset_class || 'ETF',
-                price: etf.previous_closing_price ? Number(etf.previous_closing_price) : null,
-                peRatio: etf.pe_ratio ? Number(etf.pe_ratio) : null,
-                fcfYield: null,
-                expenseRatio: etf.expense_ratio ? Number(etf.expense_ratio) : null,
-                divYield: etf.annual_dividend_yield_pct ? Number(etf.annual_dividend_yield_pct) : null,
-                divCagr5y: null,
-                payoutRatio: null,
-                operatingMargins: null,
-                roe: null,
-                deRatio: null,
-                currentRatio: null,
-                marketCapOrAssets: etf.total_assets ? Number(etf.total_assets) : null,
-                numOfHoldings: etf.num_of_holdings ? Number(etf.num_of_holdings) : null,
-                pctInTop10: etf.pct_in_top_10 ? Number(etf.pct_in_top_10) : null,
-                rsi: etf.rsi ? Number(etf.rsi) : null,
-                beta: etf.beta ? Number(etf.beta) : null,
-                oneDayChange: etf.one_day_change ? Number(etf.one_day_change) : null,
-                oneYearPerf: etf.one_year_perf ? Number(etf.one_year_perf) : null,
-                qualityScore: null,
-                adaptiveScore: null,
-            };
+            return normalizeComparisonEtf(etfs[0]);
         }
 
         return null;

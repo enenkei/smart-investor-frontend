@@ -105,23 +105,6 @@ export function Sp500IntelTable({
     e.stopPropagation();
     setAnalyzingSymbol(row.ticker);
 
-    const CACHE_EXPIRY_MS = 2 * 60 * 60 * 1000; // 2 hours
-    const cacheKey = `ai-analysis-stock-${row.ticker}`;
-    const cachedDataStr = localStorage.getItem(cacheKey);
-
-    if (cachedDataStr) {
-      try {
-        const cachedData = JSON.parse(cachedDataStr);
-        if (Date.now() - cachedData.timestamp < CACHE_EXPIRY_MS) {
-          setAnalysisResult(cachedData.result);
-          setAnalyzingSymbol(null);
-          return;
-        }
-      } catch (err) {
-        console.error("Failed to parse cached analysis", err);
-      }
-    }
-
     const stockData: StockDetail = {
       symbol: row.ticker,
       name: row.name || '',
@@ -154,10 +137,6 @@ export function Sp500IntelTable({
     setAnalyzingSymbol(null);
     if (res.ok) {
       setAnalysisResult(res.data);
-      localStorage.setItem(cacheKey, JSON.stringify({
-        timestamp: Date.now(),
-        result: res.data
-      }));
     } else {
       toast.error(res.error || "Analysis failed");
     }

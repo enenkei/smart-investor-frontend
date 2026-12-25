@@ -89,6 +89,15 @@ export const fundamentalScores = pgTable(
     index('idx_fund_scores_sector').on(table.sector),
     index('idx_fund_scores_ticker').on(table.ticker),
     index('idx_fund_scores_tot_score').on(table.adaptive_total_score),
+    index('idx_fund_scores_pe').on(table.pe_ratio),
+    index('idx_fund_scores_rsi').on(table.rsi),
+    index('idx_fund_scores_div_yield').on(table.dividend_yield),
+    index('idx_fund_scores_fcf_yield').on(table.fcf_yield),
+    index('idx_fund_scores_de_ratio').on(table.de_ratio),
+    index('idx_fund_scores_op_margins').on(table.operating_margins),
+    index('idx_fund_scores_payout').on(table.payout_ratio),
+    index('idx_fund_scores_div_cagr_5y').on(table.dividend_cagr_5y),
+    index('idx_fund_scores_beta').on(table.beta),
   ]
 );
 
@@ -149,7 +158,18 @@ export const etfMetadata = pgTable('etf_metadata', {
   sri_exclusion_pct: doublePrecision('sri_exclusion_pct'),
   sustainable_impact_solutions_pct: doublePrecision('sustainable_impact_solutions_pct'),
   updated_at: timestamp('updated_at').defaultNow(),
-});
+},
+  (table) => [
+    index('idx_etf_meta_total_assets').on(table.total_assets),
+    index('idx_etf_meta_expense_ratio').on(table.expense_ratio),
+    index('idx_etf_meta_div_yield').on(table.annual_dividend_yield_pct),
+    index('idx_etf_meta_rsi').on(table.rsi),
+    index('idx_etf_meta_beta').on(table.beta),
+    index('idx_etf_meta_leveraged_inverse').on(table.is_leveraged, table.is_inverse),
+    index('idx_etf_meta_asset_class').on(table.asset_class),
+    index('idx_etf_meta_db_category').on(table.etf_database_category),
+  ]
+);
 
 // 5. ETF Scores
 export const etfScores = pgTable(
@@ -484,6 +504,30 @@ export const tickerHistoricalPrices = pgTable(
   ]
 );
 
+// 26. AI Analysis Cache
+export const aiAnalysisCache = pgTable(
+  'ai_analysis_cache',
+  {
+    id: serial('id').primaryKey(),
+    symbol: varchar('symbol', { length: 20 }).notNull(),
+    asset_type: varchar('asset_type', { length: 20 }).notNull(),
+    analysis_type: varchar('analysis_type', { length: 50 }).notNull().default('single'),
+    model: varchar('model', { length: 100 }),
+    payload: jsonb('payload').notNull(),
+    source_updated_at: timestamp('source_updated_at'),
+    created_at: timestamp('created_at').defaultNow().notNull(),
+    updated_at: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('ai_cache_symbol_asset_type_unique').on(
+      table.symbol,
+      table.asset_type,
+      table.analysis_type
+    ),
+    index('idx_ai_cache_updated_at').on(table.updated_at),
+  ]
+);
+
 // Relations
 export const userPortfoliosRelations = relations(userPortfolios, ({ many }) => ({
   userAssets: many(userAssets),
@@ -562,6 +606,7 @@ export type Watchlist = typeof watchlists.$inferSelect;
 export type EconomicIndicator = typeof economicIndicators.$inferSelect;
 export type RssFeed = typeof rssFeeds.$inferSelect;
 export type RssItem = typeof rssItems.$inferSelect;
+export type AiAnalysisCache = typeof aiAnalysisCache.$inferSelect;
 
 // Backwards compatibility type aliases matching existing Prisma client import names
 export type strategies = Strategy;

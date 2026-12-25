@@ -3,8 +3,122 @@
 import { generateText, Output } from 'ai';
 import { google } from "@ai-sdk/google";
 import { z } from 'zod';
+import { and, eq } from 'drizzle-orm';
+import { db } from '@/lib/db';
+import { aiAnalysisCache, etfMetadata, fundamentalScores } from '@/lib/db/schema';
 import { AI_MODEL } from "../lib/data-types";
 import { getSystemSetting } from './setting-controller';
+
+const AI_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+
+async function getSourceUpdatedAt(symbol: string, assetType: 'STOCK' | 'ETF'): Promise<Date | null> {
+    try {
+        if (assetType === 'STOCK') {
+            const rows = await db
+                .select({ updated_at: fundamentalScores.updated_at })
+                .from(fundamentalScores)
+                .where(eq(fundamentalScores.ticker, symbol))
+                .limit(1);
+            return rows[0]?.updated_at ?? null;
+        }
+        const rows = await db
+            .select({ updated_at: etfMetadata.updated_at })
+            .from(etfMetadata)
+            .where(eq(etfMetadata.symbol, symbol))
+            .limit(1);
+        return rows[0]?.updated_at ?? null;
+    } catch {
+        return null;
+    }
+}
+
+async function getCachedAiAnalysis<T>(
+    symbol: string,
+    assetType: 'STOCK' | 'ETF',
+    analysisType: string = 'single'
+): Promise<{ payload: T; cachedAt: string } | null> {
+    try {
+        const cleanSym = symbol.trim().toUpperCase();
+        const [cached, sourceUpdatedAt] = await Promise.all([
+            db
+                .select()
+                .from(aiAnalysisCache)
+                .where(
+                    and(
+                        eq(aiAnalysisCache.symbol, cleanSym),
+                        eq(aiAnalysisCache.asset_type, assetType),
+                        eq(aiAnalysisCache.analysis_type, analysisType)
+                    )
+                )
+                .limit(1),
+            getSourceUpdatedAt(cleanSym, assetType),
+        ]);
+
+        const row = cached[0];
+        if (!row) return null;
+
+        const ageMs = Date.now() - new Date(row.updated_at).getTime();
+        if (ageMs > AI_CACHE_TTL_MS) return null;
+
+        if (
+            sourceUpdatedAt &&
+            row.source_updated_at &&
+            sourceUpdatedAt.getTime() > new Date(row.source_updated_at).getTime()
+        ) {
+            return null;
+        }
+
+        return {
+            payload: row.payload as T,
+            cachedAt: new Date(row.updated_at).toISOString(),
+        };
+    } catch (err) {
+        console.warn('AI analysis cache lookup skipped:', err);
+        return null;
+    }
+}
+
+async function upsertAiAnalysisCache(
+    symbol: string,
+    assetType: 'STOCK' | 'ETF',
+    payload: unknown,
+    model: string,
+    analysisType: string = 'single'
+): Promise<void> {
+    try {
+        const cleanSym = symbol.trim().toUpperCase();
+        const sourceUpdatedAt = await getSourceUpdatedAt(cleanSym, assetType);
+        const now = new Date();
+
+        await db
+            .insert(aiAnalysisCache)
+            .values({
+                symbol: cleanSym,
+                asset_type: assetType,
+                analysis_type: analysisType,
+                model,
+                payload,
+                source_updated_at: sourceUpdatedAt,
+                created_at: now,
+                updated_at: now,
+            })
+            .onConflictDoUpdate({
+                target: [
+                    aiAnalysisCache.symbol,
+                    aiAnalysisCache.asset_type,
+                    aiAnalysisCache.analysis_type,
+                ],
+                set: {
+                    model,
+                    payload,
+                    source_updated_at: sourceUpdatedAt,
+                    updated_at: now,
+                },
+            });
+    } catch (err) {
+        console.warn('AI analysis cache write skipped:', err);
+    }
+}
 
 export type StockDetail = {
     symbol: string;
@@ -64,9 +178,19 @@ export type EtfDetail = {
     isInverse: boolean;
 }
 
-export const analyzeSelectedStock = async (data: StockDetail) => {
+export const analyzeSelectedStock = async (
+    data: StockDetail,
+    options?: { forceRefresh?: boolean }
+) => {
     if (!data) return { error: "No data provided", ok: false };
     try {
+        if (!options?.forceRefresh && data.symbol) {
+            const cached = await getCachedAiAnalysis<any>(data.symbol, 'STOCK', 'single');
+            if (cached) {
+                return { ok: true, data: cached.payload, cached: true, cachedAt: cached.cachedAt };
+            }
+        }
+
         const modelResult = await getSystemSetting(AI_MODEL);
         const model = modelResult?.value;
         if (!model) return { error: "AI model not found", ok: false };
@@ -104,16 +228,29 @@ Analytical Guidelines:
             }),
             temperature: 0.2
         });
-        return { ok: true, data: output };
+        if (data.symbol) {
+            await upsertAiAnalysisCache(data.symbol, 'STOCK', output, model, 'single');
+        }
+        return { ok: true, data: output, cached: false, cachedAt: new Date().toISOString() };
     } catch (error) {
         console.error("Error analyzing stock:", error);
         return { error: "Error analyzing stock. Please try again later.", ok: false };
     }
 }
 
-export const analyzeSelectedEtf = async (data: EtfDetail) => {
+export const analyzeSelectedEtf = async (
+    data: EtfDetail,
+    options?: { forceRefresh?: boolean }
+) => {
     if (!data) return { error: "No data provided", ok: false };
     try {
+        if (!options?.forceRefresh && data.symbol) {
+            const cached = await getCachedAiAnalysis<any>(data.symbol, 'ETF', 'single');
+            if (cached) {
+                return { ok: true, data: cached.payload, cached: true, cachedAt: cached.cachedAt };
+            }
+        }
+
         const modelResult = await getSystemSetting(AI_MODEL);
         const model = modelResult?.value;
         if (!model) return { error: "AI model not found", ok: false };
@@ -153,7 +290,10 @@ Analytical Guidelines:
             }),
             temperature: 0.2
         });
-        return { ok: true, data: output };
+        if (data.symbol) {
+            await upsertAiAnalysisCache(data.symbol, 'ETF', output, model, 'single');
+        }
+        return { ok: true, data: output, cached: false, cachedAt: new Date().toISOString() };
     } catch (error) {
         console.error("Error analyzing ETF:", error);
         return { error: "Error analyzing ETF. Please try again later.", ok: false };

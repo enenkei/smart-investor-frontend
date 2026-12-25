@@ -108,25 +108,6 @@ export function IntelTable({
     e.stopPropagation();
     setAnalyzingSymbol(row.symbol);
 
-    const CACHE_EXPIRY_MS = 2 * 60 * 60 * 1000; // 2 hours
-    const cacheKey = `ai-analysis-etf-${row.symbol}`;
-    const cachedDataStr = localStorage.getItem(cacheKey);
-
-    if (cachedDataStr) {
-      try {
-        const cachedData = JSON.parse(cachedDataStr);
-        if (Date.now() - cachedData.timestamp < CACHE_EXPIRY_MS) {
-          // Use cached analysis
-          setAnalysisResult(cachedData.result);
-          setAnalyzingSymbol(null);
-          return;
-        }
-      } catch (err) {
-        // Invalid cache JSON, ignore
-        console.error("Failed to parse cached analysis", err);
-      }
-    }
-
     const etfData: EtfDetail = {
       symbol: row.symbol,
       name: row.etf_name || '',
@@ -161,11 +142,6 @@ export function IntelTable({
     setAnalyzingSymbol(null);
     if (res.ok) {
       setAnalysisResult(res.data);
-      // Save result to localStorage
-      localStorage.setItem(cacheKey, JSON.stringify({
-        timestamp: Date.now(),
-        result: res.data
-      }));
     } else {
       toast.error(res.error || "Analysis failed");
     }
