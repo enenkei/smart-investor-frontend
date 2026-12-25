@@ -36,6 +36,7 @@ interface AnalysisDialogProps {
   onRefresh?: () => void;
   onCompare?: (symbol: string) => void;
   onSimulateSnowball?: (symbol: string) => void;
+  onAskCopilot?: (symbol: string) => void;
 }
 
 export function AnalysisDialog({
@@ -47,6 +48,7 @@ export function AnalysisDialog({
   onRefresh,
   onCompare,
   onSimulateSnowball,
+  onAskCopilot,
 }: AnalysisDialogProps) {
   const symbol = analysisResult?.symbol || analyzingSymbol || "";
   const isRefreshing = Boolean(analyzingSymbol);
@@ -219,7 +221,7 @@ export function AnalysisDialog({
                 </div>
               </div>
 
-              {(cachedAt || onRefresh || onCompare || onSimulateSnowball) && (
+              {(cachedAt || onRefresh || onCompare || onSimulateSnowball || onAskCopilot) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     {cachedAt && (
@@ -242,7 +244,19 @@ export function AnalysisDialog({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onAskCopilot && symbol && (
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        onClick={() => onAskCopilot(symbol)}
+                        className="h-7 px-2.5 text-[11px] font-bold gap-1.5"
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        Ask Copilot
+                      </Button>
+                    )}
                     {onCompare && symbol && (
                       <Button
                         type="button"

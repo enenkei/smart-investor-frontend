@@ -9,6 +9,7 @@ import { DividendSnowballDialog } from "./(main)/_components/screener/dividend-s
 import { AnalysisDialog } from "./(main)/_components/screener/analysis-dialog";
 import { SCREENER_CONFIGS } from "./(main)/_components/screener/screener-configs";
 import { useScreenerDialogStore } from "@/lib/store/use-screener-dialog-store";
+import { useCopilotStore } from "@/lib/store/use-copilot-store";
 import { toast } from "sonner";
 
 export default function DashboardPage() {
@@ -28,6 +29,7 @@ export default function DashboardPage() {
     resolveAnalysis,
     closeAnalysis,
   } = useScreenerDialogStore();
+  const askCopilot = useCopilotStore((s) => s.askCopilot);
 
   const handleRefreshAnalysis = async () => {
     if (!analysis.rawRow || !analysis.assetType) return;
@@ -98,6 +100,13 @@ export default function DashboardPage() {
         onSimulateSnowball={(sym) => {
           closeAnalysis();
           openSnowball({ ticker: sym });
+        }}
+        onAskCopilot={(sym) => {
+          closeAnalysis();
+          askCopilot(
+            `Deep-dive on ${sym}: compare its valuation and quality against sector peers, check recent news sentiment, and explain how it fits into a long-term investment strategy.`,
+            { activeSymbol: sym }
+          );
         }}
       />
     </div>

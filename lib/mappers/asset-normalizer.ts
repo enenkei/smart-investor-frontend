@@ -24,19 +24,19 @@ export function decimalToPercent(value: unknown): number | null {
 }
 
 /**
- * Normalizes a yield/margin/return field that may be stored either as a decimal
- * ratio (0 < |v| < 1) or already as percentage points (|v| >= 1) in legacy tables.
- * For known strictly-decimal columns (like expense_ratio or fcf_yield), prefer
- * `decimalToPercent`.
+ * Passes through columns that are already stored in percentage points
+ * (e.g. 0.03 = 0.03%, 0.73 = 0.73%, 3.5 = 3.5%) without heuristic scaling.
  */
-export function normalizeMaybeDecimalPercent(value: unknown): number | null {
+export function percentPoints(value: unknown): number | null {
   const num = toNullableNumber(value);
   if (num === null) return null;
-  if (num !== 0 && Math.abs(num) < 1) {
-    return Number((num * 100).toFixed(4));
-  }
   return Number(num.toFixed(4));
 }
+
+/**
+ * Legacy alias retained for callers that pass already-normalized percentage points.
+ */
+export const normalizeMaybeDecimalPercent = percentPoints;
 
 export interface NormalizedComparisonItem {
   symbol: string;
@@ -86,11 +86,11 @@ export function normalizeComparisonStock(
     peRatio: toNullableNumber(stock.pe_ratio),
     fcfYield: decimalToPercent(stock.fcf_yield),
     expenseRatio: null,
-    divYield: normalizeMaybeDecimalPercent(stock.dividend_yield),
-    divCagr5y: normalizeMaybeDecimalPercent(stock.dividend_cagr_5y),
-    payoutRatio: normalizeMaybeDecimalPercent(stock.payout_ratio),
-    operatingMargins: normalizeMaybeDecimalPercent(stock.operating_margins),
-    roe: normalizeMaybeDecimalPercent(stock.roe),
+    divYield: percentPoints(stock.dividend_yield),
+    divCagr5y: percentPoints(stock.dividend_cagr_5y),
+    payoutRatio: percentPoints(stock.payout_ratio),
+    operatingMargins: percentPoints(stock.operating_margins),
+    roe: percentPoints(stock.roe),
     deRatio: toNullableNumber(stock.de_ratio),
     currentRatio: toNullableNumber(stock.current_ratio),
     marketCapOrAssets: toNullableNumber(stock.market_cap),
@@ -99,7 +99,7 @@ export function normalizeComparisonStock(
     rsi: toNullableNumber(stock.rsi),
     beta: toNullableNumber(stock.beta),
     oneDayChange: toNullableNumber(stock.one_day_change),
-    oneYearPerf: normalizeMaybeDecimalPercent(stock.total_return),
+    oneYearPerf: decimalToPercent(stock.total_return),
     qualityScore: toNullableNumber(stock.quality_score),
     adaptiveScore: toNullableNumber(stock.adaptive_total_score),
   };

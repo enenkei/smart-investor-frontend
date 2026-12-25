@@ -1,6 +1,7 @@
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { StatusBar } from "@/components/layout/status-bar";
+import { CopilotDrawer } from "@/components/copilot/copilot-drawer";
 
 export default function DashboardLayout({
   children,
@@ -16,6 +17,7 @@ export default function DashboardLayout({
         </main>
         <StatusBar />
       </div>
+      <CopilotDrawer />
     </div>
   );
 }

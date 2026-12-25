@@ -38,6 +38,7 @@ import {
   InvestmentGoal,
 } from "@/controllers/ai-controller";
 import { TickerCombobox } from "@/components/shared/ticker-combobox";
+import { useCopilotStore } from "@/lib/store/use-copilot-store";
 import { toast } from "sonner";
 
 interface ComparisonDialogProps {
@@ -77,6 +78,7 @@ export function ComparisonDialog({
   );
   const [analyzing, setAnalyzing] = React.useState(false);
   const [duelResult, setDuelResult] = React.useState<ComparisonResult | null>(null);
+  const askCopilot = useCopilotStore((s) => s.askCopilot);
 
   // Load initial symbols when opened or changed
   React.useEffect(() => {
@@ -315,23 +317,42 @@ export function ComparisonDialog({
             </div>
           </div>
 
-          <Button
-            onClick={handleRunDuel}
-            disabled={!dataA || !dataB || analyzing}
-            className="h-10 px-6 font-bold text-xs uppercase tracking-wider bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg flex items-center gap-2 shrink-0"
-          >
-            {analyzing ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Arbitrating Duel...</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4 text-amber-300" />
-                <span>Run AI Arbitrator Ruling</span>
-              </>
-            )}
-          </Button>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!dataA || !dataB}
+              onClick={() => {
+                if (!dataA || !dataB) return;
+                onOpenChange(false);
+                askCopilot(
+                  `Compare ${dataA.symbol} and ${dataB.symbol} for the goal "${investmentGoal}". Explain the quantitative trade-offs, check how they fit my current portfolio, and propose an allocation split.`
+                );
+              }}
+              className="h-10 px-4 font-bold text-xs uppercase tracking-wider border-primary/40 text-primary hover:bg-primary/10 flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Ask Copilot</span>
+            </Button>
+
+            <Button
+              onClick={handleRunDuel}
+              disabled={!dataA || !dataB || analyzing}
+              className="h-10 px-6 font-bold text-xs uppercase tracking-wider bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg flex items-center gap-2 shrink-0"
+            >
+              {analyzing ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Arbitrating Duel...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <span>Run AI Arbitrator Ruling</span>
+                </>
+              )}
+            </Button>
+          </div>
         </div>
 
         {/* AI Arbitrator Ruling Card (if available) */}

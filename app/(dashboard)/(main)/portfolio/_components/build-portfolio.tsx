@@ -25,6 +25,8 @@ import Watchlist from "./watchlist";
 import PerformanceTrackerDialog from "./performance-tracker-dialog";
 import { TickerCombobox } from "@/components/shared/ticker-combobox";
 import { WhatIfSimulator } from "./what-if-simulator";
+import { useCopilotStore } from "@/lib/store/use-copilot-store";
+import { Sparkles } from "lucide-react";
 
 const BuildPortfolio = () => {
     const [newSymbol, setNewSymbol] = useState("");
@@ -40,6 +42,7 @@ const BuildPortfolio = () => {
     const [optimizationResult, setOptimizationResult] = useState<OptimizedPortfolio | null>(null);
     const [selectedTickers, setSelectedTickers] = useState<string[]>([]);
     const [portfolio_id, setPortfolio_id] = useState<number>(0);
+    const askCopilot = useCopilotStore((s) => s.askCopilot);
 
     // Performance tracker states
     const [performanceDialogOpen, setPerformanceDialogOpen] = useState(false);
@@ -214,7 +217,19 @@ const BuildPortfolio = () => {
                     <CardTitle className="text-xl font-black tracking-tighter uppercase italic text-primary">Your Assets</CardTitle>
                     <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider mt-1">Manage holdings and watchlists</p>
                 </div>
-                <div className="flex gap-4 items-center">
+                <div className="flex flex-wrap gap-3 items-center">
+                    <Button
+                        onClick={() =>
+                            askCopilot(
+                                `Audit my portfolio "${currentPortfolio?.name || "current portfolio"}" — evaluate weighted yield, beta, and sector concentration, and propose concrete rebalancing moves.`,
+                                { activePortfolioId: portfolio_id || undefined }
+                            )
+                        }
+                        variant="outline"
+                        className="rounded-none border-primary/40 bg-primary/5 text-primary hover:bg-primary/15 font-black text-xs uppercase tracking-widest h-8 px-4 gap-2"
+                    >
+                        <Sparkles className="w-3.5 h-3.5" /> Ask Copilot
+                    </Button>
                     <Button
                         onClick={handleTrackPerformance}
                         disabled={isTrackingPerformance || !portfolio_id}

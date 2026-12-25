@@ -15,8 +15,11 @@ import {
   Settings,
   UserIcon,
   CogIcon,
-  Vault
+  Vault,
+  Sparkles
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useCopilotStore } from "@/lib/store/use-copilot-store";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,6 +45,7 @@ export function Header() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const router = useRouter();
+  const toggleCopilot = useCopilotStore((s) => s.toggleOpen);
 
   const user = session?.user;
   const isAdmin = (user as any)?.role === "ADMIN";
@@ -81,8 +85,23 @@ export function Header() {
         </nav>
       </div>
 
-      {/* Right side: Theme, Notifications and Profile */}
+      {/* Right side: Copilot, Theme, Notifications and Profile */}
       <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={toggleCopilot}
+          className="h-8 px-3 gap-1.5 text-[11px] font-black uppercase tracking-wider border-primary/40 bg-primary/5 hover:bg-primary/15 text-primary"
+          title="Open AI Investment Copilot (Ctrl+J)"
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">AI Copilot</span>
+          <kbd className="hidden lg:inline-block ml-1 px-1 py-0.5 text-[9px] font-mono bg-background/80 border border-primary/20 rounded text-muted-foreground">
+            ⌘J
+          </kbd>
+        </Button>
+
         <ThemeSwitcher />
 
         <button className="p-2 text-muted-foreground hover:text-primary transition-colors relative">
