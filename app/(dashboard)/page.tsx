@@ -1,57 +1,71 @@
 "use client";
 
-import React, { useState } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import EtfScreener from "./(main)/_components/etf-screener";
-import StocksScreener from "./(main)/_components/stocks-screener";
+import React, { Suspense } from "react";
+import { UnifiedScreener } from "./(main)/_components/unified-screener";
 import { WatchlistSheet } from "./(main)/_components/watchlist-sheet";
-import { Button } from "@/components/ui/button";
-import { LayoutList } from "lucide-react";
+import { ComparisonDialog } from "./(main)/_components/screener/comparison-dialog";
+import { EtfOverlapDialog } from "./(main)/_components/screener/etf-overlap-dialog";
+import { DividendSnowballDialog } from "./(main)/_components/screener/dividend-snowball-dialog";
+import { AnalysisDialog } from "./(main)/_components/screener/analysis-dialog";
+import { useScreenerDialogStore } from "@/lib/store/use-screener-dialog-store";
 
 export default function DashboardPage() {
-  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const {
+    watchlistOpen,
+    setWatchlistOpen,
+    compare,
+    setCompareOpen,
+    overlap,
+    setOverlapOpen,
+    snowball,
+    setSnowballOpen,
+    analysis,
+    closeAnalysis,
+  } = useScreenerDialogStore();
 
   return (
     <div className="flex h-full relative">
-      <Tabs defaultValue="etfs" className="w-full flex flex-col h-full">
-        <div className="flex items-center px-4 bg-muted/10 border-b border-border/50 shrink-0">
-          <TabsList className="bg-transparent border-none p-0 h-12">
-            <TabsTrigger
-              value="etfs"
-              className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary rounded-none h-full px-6 font-bold uppercase text-[10px] tracking-widest border-b-2 border-transparent data-[state=active]:border-primary transition-all"
-            >
-              ETFs
-            </TabsTrigger>
-            <TabsTrigger
-              value="sp500"
-              className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary rounded-none h-full px-6 font-bold uppercase text-[10px] tracking-widest border-b-2 border-transparent data-[state=active]:border-primary transition-all"
-            >
-              NASDAQ & NYSE
-            </TabsTrigger>
-          </TabsList>
-
-          <div className="ml-auto flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setWatchlistOpen(true)}
-              className="gap-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-primary hover:bg-primary/5"
-            >
-              <LayoutList className="w-4 h-4" />
-              Watchlist
-            </Button>
+      <Suspense
+        fallback={
+          <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground uppercase tracking-widest">
+            Loading Screener...
           </div>
-        </div>
-
-        <TabsContent value="etfs" className="flex-1 overflow-hidden h-full mt-0">
-          <EtfScreener />
-        </TabsContent>
-        <TabsContent value="sp500" className="flex-1 overflow-hidden h-full mt-0">
-          <StocksScreener />
-        </TabsContent>
-      </Tabs>
+        }
+      >
+        <UnifiedScreener />
+      </Suspense>
 
       <WatchlistSheet open={watchlistOpen} onOpenChange={setWatchlistOpen} />
+
+      <ComparisonDialog
+        open={compare.open}
+        onOpenChange={setCompareOpen}
+        initialSymbolA={compare.symbolA}
+        initialSymbolB={compare.symbolB}
+      />
+
+      <EtfOverlapDialog
+        open={overlap.open}
+        onOpenChange={setOverlapOpen}
+        initialSymbol={overlap.initialSymbol}
+      />
+
+      <DividendSnowballDialog
+        open={snowball.open}
+        onOpenChange={setSnowballOpen}
+        initialTicker={snowball.ticker}
+        initialYield={snowball.yield}
+        initialDivCagr={snowball.cagr}
+      />
+
+      <AnalysisDialog
+        open={analysis.open}
+        onOpenChange={(open) => {
+          if (!open) closeAnalysis();
+        }}
+        analysisResult={analysis.result}
+        analyzingSymbol={analysis.analyzingSymbol}
+      />
     </div>
   );
 }
