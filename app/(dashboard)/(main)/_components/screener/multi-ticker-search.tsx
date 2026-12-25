@@ -78,7 +78,12 @@ export function MultiTickerSearch({
           );
           setSuggestions(filtered);
           setIsOpen(filtered.length > 0);
-          setActiveIndex(filtered.length > 0 ? 0 : -1);
+          // Only auto-highlight the first item if its symbol actually starts with the query;
+          // otherwise leave activeIndex = -1 so pressing Enter adds the exact ticker typed.
+          const firstMatchesSymbol =
+            filtered.length > 0 &&
+            filtered[0].symbol.toUpperCase().startsWith(trimmed.toUpperCase());
+          setActiveIndex(firstMatchesSymbol ? 0 : -1);
         }
       } catch (err) {
         console.error("Error fetching suggestions:", err);

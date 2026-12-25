@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -32,13 +31,13 @@ import { cn } from "@/lib/utils";
 import {
   ComparisonItem,
   getTickerForComparison,
-  searchTickersForComparison,
   addToWatchlist,
 } from "@/controllers/stock-data-controller";
 import {
   compareTickersHeadToHead,
   InvestmentGoal,
 } from "@/controllers/ai-controller";
+import { TickerCombobox } from "@/components/shared/ticker-combobox";
 import { toast } from "sonner";
 
 interface ComparisonDialogProps {
@@ -67,11 +66,6 @@ export function ComparisonDialog({
 }: ComparisonDialogProps) {
   const [symbolAInput, setSymbolAInput] = React.useState(initialSymbolA || "VOO");
   const [symbolBInput, setSymbolBInput] = React.useState(initialSymbolB || "SCHD");
-
-  const [suggestionsA, setSuggestionsA] = React.useState<any[]>([]);
-  const [suggestionsB, setSuggestionsB] = React.useState<any[]>([]);
-  const [showSuggestionsA, setShowSuggestionsA] = React.useState(false);
-  const [showSuggestionsB, setShowSuggestionsB] = React.useState(false);
 
   const [dataA, setDataA] = React.useState<ComparisonItem | null>(null);
   const [dataB, setDataB] = React.useState<ComparisonItem | null>(null);
@@ -113,32 +107,6 @@ export function ComparisonDialog({
     setDataB(item);
     setLoadingB(false);
   };
-
-  // Search autocomplete for A
-  React.useEffect(() => {
-    if (!symbolAInput || symbolAInput.trim().length === 0) {
-      setSuggestionsA([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      const results = await searchTickersForComparison(symbolAInput);
-      setSuggestionsA(results);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [symbolAInput]);
-
-  // Search autocomplete for B
-  React.useEffect(() => {
-    if (!symbolBInput || symbolBInput.trim().length === 0) {
-      setSuggestionsB([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      const results = await searchTickersForComparison(symbolBInput);
-      setSuggestionsB(results);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [symbolBInput]);
 
   const handleSwap = () => {
     const tempSym = symbolAInput;
@@ -191,6 +159,9 @@ export function ComparisonDialog({
   ) => {
     const hasA = valA !== null && valA !== undefined && !isNaN(valA);
     const hasB = valB !== null && valB !== undefined && !isNaN(valB);
+
+    // Hide rows where neither asset has data (declutters Stock vs. ETF comparisons)
+    if (!hasA && !hasB) return null;
 
     let winner = 0; // 1 for A, 2 for B, 0 for tie/na
     if (hasA && hasB) {
@@ -257,61 +228,13 @@ export function ComparisonDialog({
             <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">
               Asset A (Benchmark / Anchor)
             </label>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Input
-                  value={symbolAInput}
-                  onChange={(e) => {
-                    setSymbolAInput(e.target.value.toUpperCase());
-                    setShowSuggestionsA(true);
-                  }}
-                  onFocus={() => setShowSuggestionsA(true)}
-                  placeholder="e.g. VOO, MSFT"
-                  className="font-mono uppercase font-bold text-sm bg-background/50 border-border/60"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      setShowSuggestionsA(false);
-                      fetchTickerA(symbolAInput);
-                    }
-                  }}
-                />
-                {showSuggestionsA && suggestionsA.length > 0 && (
-                  <div className="absolute top-full mt-1 left-0 right-0 z-50 bg-popover border border-border/60 rounded-lg shadow-xl overflow-hidden max-h-48 overflow-y-auto custom-scrollbar">
-                    {suggestionsA.map((item) => (
-                      <div
-                        key={item.symbol}
-                        className="px-3 py-2 hover:bg-accent/40 cursor-pointer flex items-center justify-between text-xs"
-                        onClick={() => {
-                          setSymbolAInput(item.symbol);
-                          setShowSuggestionsA(false);
-                          fetchTickerA(item.symbol);
-                        }}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono font-bold text-primary">{item.symbol}</span>
-                          <span className="text-muted-foreground truncate max-w-[140px]">{item.name}</span>
-                        </div>
-                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4">
-                          {item.type}
-                        </Badge>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="font-bold text-xs"
-                onClick={() => {
-                  setShowSuggestionsA(false);
-                  fetchTickerA(symbolAInput);
-                }}
-                disabled={loadingA}
-              >
-                {loadingA ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Load"}
-              </Button>
-            </div>
+            <TickerCombobox
+              value={symbolAInput}
+              onChange={setSymbolAInput}
+              onSelect={(sym) => fetchTickerA(sym)}
+              loading={loadingA}
+              placeholder="e.g. VOO, MSFT"
+            />
             {dataA && (
               <div className="mt-1.5 flex items-center justify-between px-2.5 py-1.5 bg-background/40 rounded border border-border/30 text-xs">
                 <div className="truncate mr-2">
@@ -343,61 +266,13 @@ export function ComparisonDialog({
             <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">
               Asset B (Challenger / Target)
             </label>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Input
-                  value={symbolBInput}
-                  onChange={(e) => {
-                    setSymbolBInput(e.target.value.toUpperCase());
-                    setShowSuggestionsB(true);
-                  }}
-                  onFocus={() => setShowSuggestionsB(true)}
-                  placeholder="e.g. SCHD, AAPL"
-                  className="font-mono uppercase font-bold text-sm bg-background/50 border-border/60"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      setShowSuggestionsB(false);
-                      fetchTickerB(symbolBInput);
-                    }
-                  }}
-                />
-                {showSuggestionsB && suggestionsB.length > 0 && (
-                  <div className="absolute top-full mt-1 left-0 right-0 z-50 bg-popover border border-border/60 rounded-lg shadow-xl overflow-hidden max-h-48 overflow-y-auto custom-scrollbar">
-                    {suggestionsB.map((item) => (
-                      <div
-                        key={item.symbol}
-                        className="px-3 py-2 hover:bg-accent/40 cursor-pointer flex items-center justify-between text-xs"
-                        onClick={() => {
-                          setSymbolBInput(item.symbol);
-                          setShowSuggestionsB(false);
-                          fetchTickerB(item.symbol);
-                        }}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono font-bold text-primary">{item.symbol}</span>
-                          <span className="text-muted-foreground truncate max-w-[140px]">{item.name}</span>
-                        </div>
-                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4">
-                          {item.type}
-                        </Badge>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="font-bold text-xs"
-                onClick={() => {
-                  setShowSuggestionsB(false);
-                  fetchTickerB(symbolBInput);
-                }}
-                disabled={loadingB}
-              >
-                {loadingB ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Load"}
-              </Button>
-            </div>
+            <TickerCombobox
+              value={symbolBInput}
+              onChange={setSymbolBInput}
+              onSelect={(sym) => fetchTickerB(sym)}
+              loading={loadingB}
+              placeholder="e.g. SCHD, AAPL"
+            />
             {dataB && (
               <div className="mt-1.5 flex items-center justify-between px-2.5 py-1.5 bg-background/40 rounded border border-border/30 text-xs">
                 <div className="truncate mr-2">

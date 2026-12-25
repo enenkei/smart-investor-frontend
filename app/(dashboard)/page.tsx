@@ -7,21 +7,45 @@ import { ComparisonDialog } from "./(main)/_components/screener/comparison-dialo
 import { EtfOverlapDialog } from "./(main)/_components/screener/etf-overlap-dialog";
 import { DividendSnowballDialog } from "./(main)/_components/screener/dividend-snowball-dialog";
 import { AnalysisDialog } from "./(main)/_components/screener/analysis-dialog";
+import { SCREENER_CONFIGS } from "./(main)/_components/screener/screener-configs";
 import { useScreenerDialogStore } from "@/lib/store/use-screener-dialog-store";
+import { toast } from "sonner";
 
 export default function DashboardPage() {
   const {
     watchlistOpen,
     setWatchlistOpen,
     compare,
+    openCompare,
     setCompareOpen,
     overlap,
     setOverlapOpen,
     snowball,
+    openSnowball,
     setSnowballOpen,
     analysis,
+    startAnalysis,
+    resolveAnalysis,
     closeAnalysis,
   } = useScreenerDialogStore();
+
+  const handleRefreshAnalysis = async () => {
+    if (!analysis.rawRow || !analysis.assetType) return;
+    const mode = analysis.assetType === "ETF" ? "etf" : "stock";
+    const cfg = SCREENER_CONFIGS[mode];
+    const sym = analysis.result?.symbol || analysis.rawRow[cfg.symbolField];
+    if (!sym) return;
+
+    startAnalysis(sym, analysis.assetType, analysis.rawRow);
+    const res = await cfg.runAnalysis(analysis.rawRow, { forceRefresh: true });
+    if (res.ok) {
+      resolveAnalysis(res.data, res.cachedAt ?? null);
+      toast.success(`Refreshed AI analysis for ${sym}`);
+    } else {
+      closeAnalysis();
+      toast.error(res.error || "Failed to refresh analysis");
+    }
+  };
 
   return (
     <div className="flex h-full relative">
@@ -65,6 +89,16 @@ export default function DashboardPage() {
         }}
         analysisResult={analysis.result}
         analyzingSymbol={analysis.analyzingSymbol}
+        cachedAt={analysis.cachedAt}
+        onRefresh={analysis.rawRow ? handleRefreshAnalysis : undefined}
+        onCompare={(sym) => {
+          closeAnalysis();
+          openCompare(sym);
+        }}
+        onSimulateSnowball={(sym) => {
+          closeAnalysis();
+          openSnowball({ ticker: sym });
+        }}
       />
     </div>
   );

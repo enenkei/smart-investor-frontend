@@ -1026,6 +1026,7 @@ export const searchTickersForComparison = async (
 ): Promise<{ symbol: string; name: string; type: 'STOCK' | 'ETF'; sector: string }[]> => {
     if (!query || query.trim().length === 0) return [];
     const q = query.trim();
+    const qUpper = q.toUpperCase();
 
     try {
         const fetchStocks = filterType !== 'ETF';
@@ -1038,25 +1039,33 @@ export const searchTickersForComparison = async (
                         symbol: fundamentalScores.ticker,
                         name: fundamentalScores.name,
                         sector: fundamentalScores.sector,
+                        marketCap: fundamentalScores.market_cap,
                     })
                     .from(fundamentalScores)
                     .where(
-                        and(
-                            isNotNull(fundamentalScores.name),
-                            or(
-                                ilike(fundamentalScores.ticker, `%${q}%`),
-                                ilike(fundamentalScores.name, `%${q}%`)
+                        or(
+                            ilike(fundamentalScores.ticker, `${q}%`),
+                            ilike(fundamentalScores.ticker, `%${q}%`),
+                            and(
+                                isNotNull(fundamentalScores.name),
+                                or(
+                                    ilike(fundamentalScores.name, `${q}%`),
+                                    ilike(fundamentalScores.name, `% ${q}%`)
+                                )
                             )
                         )
                     )
                     .orderBy(
                         sql`CASE 
-                            WHEN UPPER(${fundamentalScores.ticker}) = UPPER(${q}) THEN 0 
-                            WHEN UPPER(${fundamentalScores.ticker}) LIKE UPPER(${q + '%'}) THEN 1 
-                            ELSE 2 
-                        END`
+                            WHEN UPPER(${fundamentalScores.ticker}) = ${qUpper} THEN 0 
+                            WHEN UPPER(${fundamentalScores.ticker}) LIKE ${qUpper + '%'} THEN 1 
+                            WHEN UPPER(${fundamentalScores.ticker}) LIKE ${'%' + qUpper + '%'} THEN 2
+                            WHEN UPPER(COALESCE(${fundamentalScores.name}, '')) LIKE ${qUpper + '%'} THEN 3
+                            ELSE 4 
+                        END`,
+                        sql`${fundamentalScores.market_cap} DESC NULLS LAST`
                     )
-                    .limit(6)
+                    .limit(8)
                 : Promise.resolve([]),
             fetchEtfs
                 ? db
@@ -1064,29 +1073,63 @@ export const searchTickersForComparison = async (
                         symbol: etfMetadata.symbol,
                         name: etfMetadata.etf_name,
                         sector: etfMetadata.asset_class,
+                        totalAssets: etfMetadata.total_assets,
                     })
                     .from(etfMetadata)
                     .where(
                         or(
+                            ilike(etfMetadata.symbol, `${q}%`),
                             ilike(etfMetadata.symbol, `%${q}%`),
-                            ilike(etfMetadata.etf_name, `%${q}%`)
+                            ilike(etfMetadata.etf_name, `${q}%`),
+                            ilike(etfMetadata.etf_name, `% ${q}%`)
                         )
                     )
                     .orderBy(
                         sql`CASE 
-                            WHEN UPPER(${etfMetadata.symbol}) = UPPER(${q}) THEN 0 
-                            WHEN UPPER(${etfMetadata.symbol}) LIKE UPPER(${q + '%'}) THEN 1 
-                            ELSE 2 
-                        END`
+                            WHEN UPPER(${etfMetadata.symbol}) = ${qUpper} THEN 0 
+                            WHEN UPPER(${etfMetadata.symbol}) LIKE ${qUpper + '%'} THEN 1 
+                            WHEN UPPER(${etfMetadata.symbol}) LIKE ${'%' + qUpper + '%'} THEN 2
+                            WHEN UPPER(${etfMetadata.etf_name}) LIKE ${qUpper + '%'} THEN 3
+                            ELSE 4 
+                        END`,
+                        sql`${etfMetadata.total_assets} DESC NULLS LAST`
                     )
-                    .limit(6)
+                    .limit(8)
                 : Promise.resolve([]),
         ]);
 
-        return [
-            ...stocks.map(s => ({ symbol: s.symbol, name: s.name || '', type: 'STOCK' as const, sector: s.sector || '' })),
-            ...etfs.map(e => ({ symbol: e.symbol, name: e.name || '', type: 'ETF' as const, sector: e.sector || '' })),
+        const rankItem = (symbol: string, name: string) => {
+            const symUp = symbol.toUpperCase();
+            const nameUp = name.toUpperCase();
+            if (symUp === qUpper) return 0;
+            if (symUp.startsWith(qUpper)) return 1;
+            if (symUp.includes(qUpper)) return 2;
+            if (nameUp.startsWith(qUpper)) return 3;
+            return 4;
+        };
+
+        const merged = [
+            ...stocks.map(s => ({
+                symbol: s.symbol,
+                name: s.name || s.symbol,
+                type: 'STOCK' as const,
+                sector: s.sector || '',
+                _rank: rankItem(s.symbol, s.name || ''),
+                _size: Number(s.marketCap || 0),
+            })),
+            ...etfs.map(e => ({
+                symbol: e.symbol,
+                name: e.name || e.symbol,
+                type: 'ETF' as const,
+                sector: e.sector || '',
+                _rank: rankItem(e.symbol, e.name || ''),
+                _size: Number(e.totalAssets || 0),
+            })),
         ];
+
+        merged.sort((a, b) => a._rank - b._rank || b._size - a._size);
+
+        return merged.slice(0, 10).map(({ _rank, _size, ...rest }) => rest);
     } catch (error) {
         console.error("Error searching tickers for comparison:", error);
         return [];

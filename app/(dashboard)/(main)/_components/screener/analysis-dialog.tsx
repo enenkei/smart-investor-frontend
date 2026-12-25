@@ -8,7 +8,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { Sparkles, Loader2, CheckCircle2, AlertTriangle, ShieldCheck, Clock, Gauge } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Sparkles, Loader2, CheckCircle2, AlertTriangle, ShieldCheck, Clock, Gauge, RefreshCw, Scale, Coins } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
 
 export interface AnalysisResult {
@@ -30,6 +32,10 @@ interface AnalysisDialogProps {
   onOpenChange: (open: boolean) => void;
   analysisResult: AnalysisResult | null;
   analyzingSymbol: string | null;
+  cachedAt?: string | null;
+  onRefresh?: () => void;
+  onCompare?: (symbol: string) => void;
+  onSimulateSnowball?: (symbol: string) => void;
 }
 
 export function AnalysisDialog({
@@ -37,8 +43,13 @@ export function AnalysisDialog({
   onOpenChange,
   analysisResult,
   analyzingSymbol,
+  cachedAt,
+  onRefresh,
+  onCompare,
+  onSimulateSnowball,
 }: AnalysisDialogProps) {
   const symbol = analysisResult?.symbol || analyzingSymbol || "";
+  const isRefreshing = Boolean(analyzingSymbol);
 
   const getVerdictVariant = (verdict?: string) => {
     if (!verdict) return "secondary";
@@ -183,28 +194,82 @@ export function AnalysisDialog({
               </div>
             )}
 
-            {/* Verdict & Confidence Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-border/50 bg-muted/10 p-4 rounded-lg">
-              <div className="flex items-center gap-3">
-                <span className="text-[11px] uppercase font-black tracking-[0.15em] text-muted-foreground">
-                  Final Verdict:
-                </span>
-                <Badge
-                  variant={getVerdictVariant(analysisResult.verdict)}
-                  className="uppercase font-black text-xs px-3.5 py-1 shadow-sm tracking-wide"
-                >
-                  {analysisResult.verdict}
-                </Badge>
+            {/* Verdict, Freshness & Quick Actions Footer */}
+            <div className="space-y-3 pt-4 border-t border-border/50">
+              <div className="flex flex-wrap items-center justify-between gap-4 bg-muted/10 p-4 rounded-lg">
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] uppercase font-black tracking-[0.15em] text-muted-foreground">
+                    Final Verdict:
+                  </span>
+                  <Badge
+                    variant={getVerdictVariant(analysisResult.verdict)}
+                    className="uppercase font-black text-xs px-3.5 py-1 shadow-sm tracking-wide"
+                  >
+                    {analysisResult.verdict}
+                  </Badge>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] uppercase font-black tracking-[0.15em] text-muted-foreground">
+                    Confidence:
+                  </span>
+                  <span className="text-xs font-mono font-bold text-foreground bg-background/60 px-3 py-1 rounded border border-border/50">
+                    {analysisResult.confidenceLevel || analysisResult.confidence || "High"}
+                  </span>
+                </div>
               </div>
 
-              <div className="flex items-center gap-3">
-                <span className="text-[11px] uppercase font-black tracking-[0.15em] text-muted-foreground">
-                  Confidence:
-                </span>
-                <span className="text-xs font-mono font-bold text-foreground bg-background/60 px-3 py-1 rounded border border-border/50">
-                  {analysisResult.confidenceLevel || analysisResult.confidence || "High"}
-                </span>
-              </div>
+              {(cachedAt || onRefresh || onCompare || onSimulateSnowball) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    {cachedAt && (
+                      <span className="text-[11px] font-mono">
+                        Updated {formatDistanceToNow(new Date(cachedAt), { addSuffix: true })}
+                      </span>
+                    )}
+                    {onRefresh && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={isRefreshing}
+                        onClick={onRefresh}
+                        className="h-7 px-2 text-[11px] font-bold gap-1.5 text-muted-foreground hover:text-foreground"
+                      >
+                        <RefreshCw className={cn("w-3 h-3", isRefreshing && "animate-spin")} />
+                        Refresh
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {onCompare && symbol && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onCompare(symbol)}
+                        className="h-7 px-2.5 text-[11px] font-bold gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+                      >
+                        <Scale className="w-3 h-3" />
+                        Compare Head-to-Head
+                      </Button>
+                    )}
+                    {onSimulateSnowball && symbol && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onSimulateSnowball(symbol)}
+                        className="h-7 px-2.5 text-[11px] font-bold gap-1.5 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10"
+                      >
+                        <Coins className="w-3 h-3" />
+                        Simulate Snowball
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
