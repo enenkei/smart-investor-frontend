@@ -1,8 +1,31 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { investorDirectory, portfolioHoldings, tickers } from "@/lib/db/schema";
-import { eq, asc, desc, inArray } from "drizzle-orm";
+import {
+  etfMetadata,
+  fundamentalScores,
+  investorDirectory,
+  portfolioHoldings,
+  tickers,
+} from "@/lib/db/schema";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+
+export type HoldingActivityStatus = "New" | "Increased" | "Trimmed" | "Unchanged";
+
+export interface EnrichedInvestorHolding {
+  id: number;
+  cik: string;
+  ticker: string;
+  companyName: string;
+  sector: string;
+  position_value: number | null;
+  percent_of_portfolio: number | null;
+  report_date: Date;
+  prev_position_value: number | null;
+  changePct: number | null;
+  activityStatus: HoldingActivityStatus;
+  isNewAddition: boolean;
+}
 
 export async function getInvestors() {
   try {
@@ -16,43 +39,117 @@ export async function getInvestors() {
   }
 }
 
-export async function getInvestorHoldings(cik: string) {
+export async function getInvestorHoldings(cik: string): Promise<EnrichedInvestorHolding[]> {
   try {
-    // 1. Fetch all holdings for this investor
-    const allHoldings = await db.query.portfolioHoldings.findMany({
-      where: eq(portfolioHoldings.cik, cik),
-      orderBy: [desc(portfolioHoldings.report_date)],
+    // 1. Fetch only the latest 2 distinct report dates in SQL (instead of full 13F history)
+    const recentDates = await db
+      .selectDistinct({ report_date: portfolioHoldings.report_date })
+      .from(portfolioHoldings)
+      .where(eq(portfolioHoldings.cik, cik))
+      .orderBy(desc(portfolioHoldings.report_date))
+      .limit(2);
+
+    if (recentDates.length === 0) return [];
+
+    const latestDate = recentDates[0].report_date;
+    const prevDate = recentDates[1]?.report_date ?? null;
+    const targetDates = prevDate ? [latestDate, prevDate] : [latestDate];
+
+    const holdingsRows = await db
+      .select()
+      .from(portfolioHoldings)
+      .where(
+        and(
+          eq(portfolioHoldings.cik, cik),
+          inArray(portfolioHoldings.report_date, targetDates)
+        )
+      )
+      .orderBy(desc(portfolioHoldings.percent_of_portfolio));
+
+    const latestIso = latestDate.toISOString();
+    const prevIso = prevDate ? prevDate.toISOString() : null;
+
+    const latestHoldings = holdingsRows.filter((h) => h.report_date.toISOString() === latestIso);
+    const prevHoldingsMap = new Map(
+      holdingsRows
+        .filter((h) => prevIso && h.report_date.toISOString() === prevIso)
+        .map((h) => [h.ticker.toUpperCase(), h])
+    );
+
+    const symbols = Array.from(new Set(latestHoldings.map((h) => h.ticker.toUpperCase())));
+
+    // 2. Enrich with real sector (fundamental_scores -> etf_metadata) and company name
+    const [stockMeta, etfMeta, tickerMeta] =
+      symbols.length > 0
+        ? await Promise.all([
+            db
+              .select({
+                ticker: fundamentalScores.ticker,
+                sector: fundamentalScores.sector,
+                name: fundamentalScores.name,
+              })
+              .from(fundamentalScores)
+              .where(inArray(fundamentalScores.ticker, symbols)),
+            db
+              .select({
+                symbol: etfMetadata.symbol,
+                assetClass: etfMetadata.asset_class,
+                name: etfMetadata.etf_name,
+              })
+              .from(etfMetadata)
+              .where(inArray(etfMetadata.symbol, symbols)),
+            db
+              .select({
+                symbol: tickers.symbol,
+                companyName: tickers.company_name,
+              })
+              .from(tickers)
+              .where(inArray(tickers.symbol, symbols)),
+          ])
+        : [[], [], []];
+
+    const stockSectorMap = new Map(stockMeta.map((s) => [s.ticker.toUpperCase(), s]));
+    const etfSectorMap = new Map(etfMeta.map((e) => [e.symbol.toUpperCase(), e]));
+    const tickerNameMap = new Map(tickerMeta.map((t) => [t.symbol.toUpperCase(), t.companyName]));
+
+    return latestHoldings.map((h) => {
+      const sym = h.ticker.toUpperCase();
+      const stockInfo = stockSectorMap.get(sym);
+      const etfInfo = etfSectorMap.get(sym);
+      const sector = stockInfo?.sector || etfInfo?.assetClass || "Other";
+      const companyName = stockInfo?.name || etfInfo?.name || tickerNameMap.get(sym) || h.ticker;
+
+      const prev = prevHoldingsMap.get(sym);
+      const currVal = h.position_value != null ? Number(h.position_value) : null;
+      const prevVal = prev?.position_value != null ? Number(prev.position_value) : null;
+
+      let activityStatus: HoldingActivityStatus = "Unchanged";
+      let changePct: number | null = null;
+      const isNewAddition = prevDate != null && !prev;
+
+      if (isNewAddition) {
+        activityStatus = "New";
+      } else if (currVal != null && prevVal != null && prevVal > 0) {
+        changePct = Number((((currVal - prevVal) / prevVal) * 100).toFixed(1));
+        if (changePct > 2) activityStatus = "Increased";
+        else if (changePct < -2) activityStatus = "Trimmed";
+      }
+
+      return {
+        id: h.id,
+        cik: h.cik,
+        ticker: h.ticker,
+        companyName,
+        sector,
+        position_value: currVal,
+        percent_of_portfolio: h.percent_of_portfolio != null ? Number(h.percent_of_portfolio) : null,
+        report_date: h.report_date,
+        prev_position_value: prevVal,
+        changePct,
+        activityStatus,
+        isNewAddition,
+      };
     });
-
-    if (allHoldings.length === 0) return [];
-
-    // 2. Identify the latest and previous report dates
-    const distinctDates = [...new Set(allHoldings.map(h => h.report_date.toISOString()))]
-      .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
-
-    const latestDate = distinctDates[0];
-    const prevDate = distinctDates[1];
-
-    const latestHoldings = allHoldings.filter(h => h.report_date.toISOString() === latestDate);
-    const prevHoldings = allHoldings.filter(h => h.report_date.toISOString() === prevDate);
-
-    const prevTickers = new Set(prevHoldings.map(h => h.ticker));
-
-    // 3. Enrich with sector data
-    const tickerSymbols = latestHoldings.map(h => h.ticker);
-    const tickerMetadata = tickerSymbols.length > 0 ? await db.query.tickers.findMany({
-      where: inArray(tickers.symbol, tickerSymbols),
-      columns: { symbol: true, company_name: true, exchange: true }
-    }) : [];
-
-    const sectorMap = new Map(tickerMetadata.map(m => [m.symbol, m.company_name]));
-
-    // 4. Process holdings
-    return latestHoldings.map(h => ({
-      ...h,
-      sector: sectorMap.get(h.ticker) || "Unknown",
-      isNewAddition: prevDate ? !prevTickers.has(h.ticker) : false,
-    }));
   } catch (error) {
     console.error("Error fetching investor holdings:", error);
     return [];

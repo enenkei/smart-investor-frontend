@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
     Dialog,
     DialogContent,
@@ -53,6 +53,7 @@ type Props = {
     optimizationResult: OptimizedPortfolio | null;
     setOptimizationResult: (result: OptimizedPortfolio | null) => void;
     portfolio_id: number;
+    initialIncludeTickers?: string[];
 };
 
 const SECTOR_OPTIONS = [
@@ -98,6 +99,7 @@ const PortfolioOptimizerDialog = (props: Props) => {
         optimizationResult,
         setOptimizationResult,
         portfolio_id,
+        initialIncludeTickers,
     } = props;
     const router = useRouter();
     const { fetchAll } = usePortfolioStore();
@@ -117,6 +119,15 @@ const PortfolioOptimizerDialog = (props: Props) => {
     const [excludedSectors, setExcludedSectors] = useState<string[]>([]);
     const [excludedTickers, setExcludedTickers] = useState<string[]>([]);
     const [includeTickers, setIncludeTickers] = useState<string[]>([]);
+
+    // Pre-seed includeTickers from any checked Watchlist tickers when the dialog opens
+    useEffect(() => {
+        if (dialogOpen && initialIncludeTickers && initialIncludeTickers.length > 0) {
+            const clean = Array.from(new Set(initialIncludeTickers.map((t) => t.trim().toUpperCase()).filter(Boolean)));
+            setIncludeTickers(clean);
+            setShowAdvancedFilters(true);
+        }
+    }, [dialogOpen, initialIncludeTickers]);
 
     // Ticker input state for adding tags
     const [includeInput, setIncludeInput] = useState("");

@@ -904,7 +904,7 @@ export const getWatchlist = async () => {
                     w.symbol, 
                     COALESCE(e.asset_class, 'ETF') as sector, 
                     e.previous_closing_price as "currentPrice", 
-                    e.annual_dividend_yield_pct/100 as "dividendYield",
+                    e.annual_dividend_yield_pct as "dividendYield",
                     'ETF' as type,
                     w.added_at
                 FROM watchlists w 

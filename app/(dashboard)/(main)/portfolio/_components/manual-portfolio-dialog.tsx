@@ -117,7 +117,7 @@ export function ManualPortfolioDialog({
             const sharesNum = parseFloat(sharesMap[sym] || "0") || 0;
             const positionValue = sharesNum * currentPrice;
             const dividendYield = found?.dividendYield ?? 0;
-            const annualDividend = positionValue * dividendYield;
+            const annualDividend = positionValue * (dividendYield / 100);
 
             return {
                 symbol: sym,

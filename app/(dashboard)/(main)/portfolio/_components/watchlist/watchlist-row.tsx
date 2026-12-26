@@ -61,7 +61,7 @@ export const WatchlistRow = memo(function WatchlistRow({
                 {asset.currentPrice != null ? `$${asset.currentPrice.toFixed(2)}` : "—"}
             </TableCell>
             <TableCell className="text-sm font-mono font-bold text-right text-emerald-400">
-                {asset.dividendYield != null ? `${(asset.dividendYield * 100).toFixed(2)}%` : "—"}
+                {asset.dividendYield != null ? `${asset.dividendYield.toFixed(2)}%` : "—"}
             </TableCell>
             <TableCell className="w-10 px-2" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">

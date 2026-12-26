@@ -175,14 +175,18 @@ const BuildPortfolio = () => {
     const handleOpenOptimizer = async () => {
         setDialogOpen(true);
         setOptimizationResult(null);
-        setCandidatesLoading(true);
-        try {
-            const c = await getPortfolioCandidates(selectedTickers);
-            setCandidates(c);
-        } catch {
-            toast.error("Failed to load asset data");
-        } finally {
-            setCandidatesLoading(false);
+        if (selectedTickers.length > 0) {
+            setCandidatesLoading(true);
+            try {
+                const c = await getPortfolioCandidates(selectedTickers);
+                setCandidates(c);
+            } catch {
+                toast.error("Failed to load asset data");
+            } finally {
+                setCandidatesLoading(false);
+            }
+        } else {
+            setCandidates([]);
         }
     };
 
@@ -263,13 +267,12 @@ const BuildPortfolio = () => {
                     </Button>
                     <Button
                         onClick={handleOpenOptimizer}
-                        disabled={selectedTickers.length <= 2}
                         variant="outline"
                         className="rounded-none border-primary/30 text-primary hover:bg-primary/5 font-black text-xs uppercase tracking-widest h-8 px-4 gap-2"
-                        title={selectedTickers.length <= 2 ? "Requires at least 3 tickers for automated optimizer" : "Run automated portfolio optimization"}
+                        title={selectedTickers.length > 0 ? `Run AI Goal Optimizer pre-seeded with ${selectedTickers.length} selected watchlist tickers` : "Run goal-based automated portfolio optimization"}
                     >
                         <Zap className="w-3.5 h-3.5" />
-                        Build Portfolio
+                        AI Goal Optimizer
                     </Button>
                 </div>
             </div>
@@ -311,6 +314,7 @@ const BuildPortfolio = () => {
                 candidatesLoading={candidatesLoading}
                 setOptimizationResult={setOptimizationResult}
                 optimizationResult={optimizationResult}
+                initialIncludeTickers={selectedTickers}
             />
 
             {/* Performance Tracker Dialog */}

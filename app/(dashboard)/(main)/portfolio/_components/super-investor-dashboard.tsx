@@ -29,22 +29,20 @@ interface Investor {
 
 interface Holding {
   ticker: string;
+  companyName?: string;
   position_value: number | null;
   percent_of_portfolio: number | null;
   sector: string;
   isNewAddition: boolean;
+  changePct?: number | null;
+  activityStatus?: "New" | "Increased" | "Trimmed" | "Unchanged";
+  report_date?: string | Date;
 }
 
 interface SuperInvestorDashboardProps {
   investors: Investor[];
   strategyTickers: Set<string>;
 }
-
-const SECTORS = [
-  'Industrials', 'Health Care', 'Information Technology', 'Utilities',
-  'Financials', 'Materials', 'Consumer Discretionary', 'Real Estate',
-  'Communication Services', 'Consumer Staples', 'Energy'
-];
 
 export function SuperInvestorDashboard({ investors, strategyTickers }: SuperInvestorDashboardProps) {
   const [selectedCik, setSelectedCik] = React.useState<string>(investors[0]?.cik || "");
@@ -58,6 +56,7 @@ export function SuperInvestorDashboard({ investors, strategyTickers }: SuperInve
   React.useEffect(() => {
     if (selectedCik) {
       setLoading(true);
+      setSelectedSectors([]);
       getInvestorHoldings(selectedCik).then((data) => {
         setHoldings(data as any);
         setLoading(false);
@@ -65,9 +64,21 @@ export function SuperInvestorDashboard({ investors, strategyTickers }: SuperInve
     }
   }, [selectedCik]);
 
+  const availableSectors = React.useMemo(() => {
+    const set = new Set<string>();
+    holdings.forEach((h) => {
+      if (h.sector) set.add(h.sector);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [holdings]);
+
   const filteredHoldings = React.useMemo(() => {
     return holdings.filter((h) => {
-      const matchesSearch = h.ticker.toLowerCase().includes(search.toLowerCase());
+      const q = search.toLowerCase();
+      const matchesSearch =
+        !q ||
+        h.ticker.toLowerCase().includes(q) ||
+        (h.companyName?.toLowerCase().includes(q) ?? false);
       const matchesSector = selectedSectors.length === 0 || selectedSectors.includes(h.sector);
       const matchesTime =
         timeHorizon === "all" ||
@@ -135,7 +146,7 @@ export function SuperInvestorDashboard({ investors, strategyTickers }: SuperInve
           <div className="space-y-4">
             <Label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground/80">Filter by Sector</Label>
             <div className="grid grid-cols-1 gap-2 max-h-48 overflow-y-auto pr-2 custom-scrollbar">
-              {SECTORS.map((sector) => (
+              {availableSectors.map((sector) => (
                 <div key={sector} className="flex items-center space-x-2 group cursor-pointer" onClick={() => {
                   setSelectedSectors(prev =>
                     prev.includes(sector) ? prev.filter(s => s !== sector) : [...prev, sector]
