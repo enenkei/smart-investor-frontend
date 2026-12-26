@@ -15,6 +15,7 @@ interface StrategySelectorBarProps {
   onRegenerate: () => Promise<void>;
   isRegenerating: boolean;
   onReset: () => void;
+  isAdmin?: boolean;
 }
 
 export function StrategySelectorBar({
@@ -25,6 +26,7 @@ export function StrategySelectorBar({
   onRegenerate,
   isRegenerating,
   onReset,
+  isAdmin = false,
 }: StrategySelectorBarProps) {
   return (
     <div className="flex flex-col gap-4 border border-border/50 bg-card/20 backdrop-blur-xl p-4 md:p-5 rounded-none shadow-sm">
@@ -63,18 +65,20 @@ export function StrategySelectorBar({
             })}
           </div>
 
-          {/* Regenerate Action */}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onRegenerate}
-            disabled={isRegenerating}
-            className="h-8 rounded-none border-border/60 text-xs font-bold uppercase tracking-wider gap-1.5 hover:bg-primary/10 hover:text-primary hover:border-primary/30"
-            title="Refresh quantitative baskets from the latest database scores"
-          >
-            <RotateCw className={cn("w-3.5 h-3.5", isRegenerating && "animate-spin text-primary")} />
-            <span className="hidden sm:inline">{isRegenerating ? "Re-Optimizing..." : "Re-Calculate"}</span>
-          </Button>
+          {/* Regenerate Action (Admin Only) */}
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onRegenerate}
+              disabled={isRegenerating}
+              className="h-8 rounded-none border-border/60 text-xs font-bold uppercase tracking-wider gap-1.5 hover:bg-primary/10 hover:text-primary hover:border-primary/30"
+              title="Refresh quantitative baskets from the latest database scores"
+            >
+              <RotateCw className={cn("w-3.5 h-3.5", isRegenerating && "animate-spin text-primary")} />
+              <span className="hidden sm:inline">{isRegenerating ? "Re-Optimizing..." : "Re-Calculate"}</span>
+            </Button>
+          )}
 
           {/* Reset */}
           <Button

@@ -2,6 +2,8 @@ export interface PortfolioPositionInput {
   symbol: string;
   shares: number;
   price: number | null;
+  /** Optional average cost basis per share */
+  avgCostBasis?: number | null;
   /** Percentage points (e.g. 3.5 = 3.5%) */
   dividendYieldPct: number | null;
   beta: number | null;
@@ -16,7 +18,11 @@ export interface SectorWeight {
 
 export interface PortfolioDiagnosticsSummary {
   totalValue: number;
+  totalCostBasis: number;
+  unrealizedGainDollars: number;
+  unrealizedGainPct: number | null;
   weightedYieldPct: number;
+  yieldOnCostPct: number | null;
   annualDividendIncome: number;
   weightedBeta: number | null;
   sectorWeights: SectorWeight[];
@@ -32,13 +38,16 @@ export interface WhatIfSimulationResult {
 }
 
 /**
- * Computes deterministic portfolio-level valuation, weighted dividend yield,
- * annual passive income, weighted beta, and sector concentration.
+ * Computes deterministic portfolio-level valuation, cost basis, unrealized P&L,
+ * weighted dividend yield, yield on cost, annual passive income, weighted beta,
+ * and sector concentration.
  */
 export function computePortfolioSummary(
   positions: PortfolioPositionInput[]
 ): PortfolioDiagnosticsSummary {
   let totalValue = 0;
+  let totalCostBasis = 0;
+  let costBasisValueMatched = 0;
   let annualDividendIncome = 0;
   let betaWeightedSum = 0;
   let betaCoveredValue = 0;
@@ -51,6 +60,12 @@ export function computePortfolioSummary(
     if (value <= 0) continue;
 
     totalValue += value;
+
+    const costBasisPerShare = pos.avgCostBasis != null ? Number(pos.avgCostBasis) : null;
+    if (costBasisPerShare != null && Number.isFinite(costBasisPerShare) && costBasisPerShare > 0) {
+      totalCostBasis += shares * costBasisPerShare;
+      costBasisValueMatched += value;
+    }
 
     if (pos.dividendYieldPct != null && Number.isFinite(pos.dividendYieldPct)) {
       annualDividendIncome += value * (pos.dividendYieldPct / 100);
@@ -67,6 +82,14 @@ export function computePortfolioSummary(
 
   const weightedYieldPct =
     totalValue > 0 ? Number(((annualDividendIncome / totalValue) * 100).toFixed(2)) : 0;
+  const yieldOnCostPct =
+    totalCostBasis > 0 ? Number(((annualDividendIncome / totalCostBasis) * 100).toFixed(2)) : null;
+  const unrealizedGainDollars =
+    totalCostBasis > 0 ? Math.round(costBasisValueMatched - totalCostBasis) : 0;
+  const unrealizedGainPct =
+    totalCostBasis > 0
+      ? Number((((costBasisValueMatched - totalCostBasis) / totalCostBasis) * 100).toFixed(2))
+      : null;
   const weightedBeta =
     betaCoveredValue > 0 ? Number((betaWeightedSum / betaCoveredValue).toFixed(2)) : null;
 
@@ -80,7 +103,11 @@ export function computePortfolioSummary(
 
   return {
     totalValue: Math.round(totalValue),
+    totalCostBasis: Math.round(totalCostBasis),
+    unrealizedGainDollars,
+    unrealizedGainPct,
     weightedYieldPct,
+    yieldOnCostPct,
     annualDividendIncome: Math.round(annualDividendIncome),
     weightedBeta,
     sectorWeights,
@@ -105,6 +132,7 @@ export function simulateWhatIfAddition(
       symbol: candidate.symbol,
       shares: addedShares,
       price,
+      avgCostBasis: price,
       dividendYieldPct: candidate.dividendYieldPct,
       beta: candidate.beta,
       sector: candidate.sector,

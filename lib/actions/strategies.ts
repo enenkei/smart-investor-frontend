@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { strategies, fundamentalScores, etfScores, etfMetadata } from "@/lib/db/schema";
 import { desc, sql, inArray, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 
 export interface StrategyHoldingDetail {
   ticker: string;
@@ -422,6 +424,11 @@ export async function getStrategies() {
 
 export async function reseedPreBuiltStrategies() {
   try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user || (session.user as any).role !== "ADMIN") {
+      return { success: false, error: "Forbidden: Admin privileges required" };
+    }
+
     await generatePreBuiltStrategies();
     revalidatePath("/portfolio");
     return { success: true };

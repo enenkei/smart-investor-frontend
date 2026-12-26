@@ -192,30 +192,6 @@ const BuildPortfolio = () => {
 
     return (
         <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <div className="relative z-20 flex flex-col md:flex-row gap-4 items-end justify-between bg-card/20 backdrop-blur-xl border border-border/50 p-6">
-                <div className="flex flex-col gap-2 w-full md:w-1/2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-primary/70">Add New Ticker</label>
-                    <div className="flex gap-2">
-                        <TickerCombobox
-                            value={newSymbol}
-                            onChange={setNewSymbol}
-                            onSelect={(sym) => handleAdd(sym)}
-                            showLoadButton={false}
-                            placeholder="Enter ticker (e.g. AAPL, NVDA)..."
-                            className="flex-1"
-                            inputClassName="rounded-none bg-background/50 border-border/50"
-                        />
-                        <Button
-                            onClick={() => handleAdd()}
-                            disabled={isPending || !newSymbol.trim()}
-                            className="rounded-none bg-primary hover:bg-primary/90 text-primary-foreground font-bold transition-all"
-                        >
-                            <Plus className="w-4 h-4 mr-2" />
-                            ADD
-                        </Button>
-                    </div>
-                </div>
-            </div>
             <div className="flex flex-col md:flex-row gap-4 items-center justify-between bg-card/20 backdrop-blur-xl border border-border/50 p-6">
                 <div>
                     <CardTitle className="text-xl font-black tracking-tighter uppercase italic text-primary">Your Assets</CardTitle>
@@ -276,13 +252,35 @@ const BuildPortfolio = () => {
                     </Button>
                 </div>
             </div>
-            <div className="flex gap-6 items-start">
-                <Card className="bg-card/10 backdrop-blur-md rounded-none border-border/50 shadow-2xl overflow-hidden w-1/3">
-                    <CardHeader className="border-b border-border/50 bg-muted/5 px-4 py-3">
-                        <span className="text-xl font-black tracking-tighter uppercase italic text-primary">Watchlist</span>
-                        <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider mt-0.5">
-                            Select assets to build portfolio
-                        </p>
+            <div className="flex flex-col lg:flex-row gap-6 items-start">
+                <Card className="bg-card/10 backdrop-blur-md rounded-none border-border/50 shadow-2xl overflow-visible w-full lg:w-1/3 relative z-20">
+                    <CardHeader className="border-b border-border/50 bg-muted/5 px-4 py-3 space-y-3">
+                        <div>
+                            <span className="text-xl font-black tracking-tighter uppercase italic text-primary">Watchlist</span>
+                            <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider mt-0.5">
+                                Add or select assets to build a portfolio
+                            </p>
+                        </div>
+                        <div className="flex gap-2">
+                            <TickerCombobox
+                                value={newSymbol}
+                                onChange={setNewSymbol}
+                                onSelect={(sym) => handleAdd(sym)}
+                                showLoadButton={false}
+                                placeholder="Add ticker (e.g. AAPL, SCHD)..."
+                                className="flex-1"
+                                inputClassName="h-8 text-xs rounded-none bg-background/50 border-border/50"
+                            />
+                            <Button
+                                size="sm"
+                                onClick={() => handleAdd()}
+                                disabled={isPending || !newSymbol.trim()}
+                                className="h-8 px-3 rounded-none bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs shrink-0"
+                            >
+                                <Plus className="w-3.5 h-3.5 mr-1" />
+                                ADD
+                            </Button>
+                        </div>
                     </CardHeader>
                     <CardContent className="p-0">
                         <Watchlist

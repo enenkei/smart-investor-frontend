@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSession } from "next-auth/react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
@@ -20,6 +21,8 @@ interface PreBuiltStrategiesProps {
 }
 
 export function PreBuiltStrategies({ strategies }: PreBuiltStrategiesProps) {
+  const { data: session } = useSession();
+  const isAdmin = (session?.user as any)?.role === "ADMIN";
   const { fetchStrategies } = usePortfolioStore();
 
   const [selectedThemeId, setSelectedThemeId] = React.useState<string>("total-return-titan");
@@ -120,6 +123,7 @@ export function PreBuiltStrategies({ strategies }: PreBuiltStrategiesProps) {
         onRegenerate={handleRegenerate}
         isRegenerating={isRegenerating}
         onReset={handleReset}
+        isAdmin={isAdmin}
       />
 
       {/* Main Content Area */}
@@ -168,14 +172,16 @@ export function PreBuiltStrategies({ strategies }: PreBuiltStrategiesProps) {
                 No quantitative strategies were found in the database. Click below to generate all 18 quantitative baskets from fundamental scores.
               </p>
             </div>
-            <Button
-              onClick={handleRegenerate}
-              disabled={isRegenerating}
-              className="h-9 rounded-none font-bold uppercase text-xs tracking-wider gap-2"
-            >
-              <RotateCw className={`w-3.5 h-3.5 ${isRegenerating ? "animate-spin" : ""}`} />
-              Generate Quantitative Strategies
-            </Button>
+            {isAdmin && (
+              <Button
+                onClick={handleRegenerate}
+                disabled={isRegenerating}
+                className="h-9 rounded-none font-bold uppercase text-xs tracking-wider gap-2"
+              >
+                <RotateCw className={`w-3.5 h-3.5 ${isRegenerating ? "animate-spin" : ""}`} />
+                Generate Quantitative Strategies
+              </Button>
+            )}
           </div>
         )}
       </AnimatePresence>

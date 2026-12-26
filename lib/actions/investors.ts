@@ -8,7 +8,16 @@ import {
   portfolioHoldings,
   tickers,
 } from "@/lib/db/schema";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+
+export interface SuperInvestorConsensusItem {
+  ticker: string;
+  companyName: string;
+  sector: string;
+  holderCount: number;
+  avgWeightPct: number;
+  holders: string[];
+}
 
 export type HoldingActivityStatus = "New" | "Increased" | "Trimmed" | "Unchanged";
 
@@ -152,6 +161,54 @@ export async function getInvestorHoldings(cik: string): Promise<EnrichedInvestor
     });
   } catch (error) {
     console.error("Error fetching investor holdings:", error);
+    return [];
+  }
+}
+
+export async function getSuperInvestorConsensus(limit: number = 8): Promise<SuperInvestorConsensusItem[]> {
+  try {
+    const query = sql`
+      WITH latest_dates AS (
+        SELECT cik, MAX(report_date) AS max_date
+        FROM portfolio_holdings
+        GROUP BY cik
+      ),
+      latest_positions AS (
+        SELECT ph.ticker, ph.cik, ph.percent_of_portfolio,
+               COALESCE(id.display_name, id.legal_name, ph.cik) AS investor_name
+        FROM portfolio_holdings ph
+        INNER JOIN latest_dates ld ON ph.cik = ld.cik AND ph.report_date = ld.max_date
+        INNER JOIN investor_directory id ON id.cik = ph.cik AND id.is_active = true
+      )
+      SELECT
+        UPPER(lp.ticker) AS ticker,
+        COUNT(DISTINCT lp.cik)::int AS holder_count,
+        ROUND(AVG(COALESCE(lp.percent_of_portfolio, 0))::numeric, 2) AS avg_weight_pct,
+        ARRAY_AGG(DISTINCT lp.investor_name) AS holders,
+        COALESCE(fs.name, em.etf_name, t.company_name, UPPER(lp.ticker)) AS company_name,
+        COALESCE(fs.sector, em.asset_class, 'Other') AS sector
+      FROM latest_positions lp
+      LEFT JOIN fundamental_scores fs ON UPPER(fs.ticker) = UPPER(lp.ticker)
+      LEFT JOIN etf_metadata em ON UPPER(em.symbol) = UPPER(lp.ticker)
+      LEFT JOIN tickers t ON UPPER(t.symbol) = UPPER(lp.ticker)
+      GROUP BY UPPER(lp.ticker), fs.name, em.etf_name, t.company_name, fs.sector, em.asset_class
+      HAVING COUNT(DISTINCT lp.cik) >= 2
+      ORDER BY holder_count DESC, avg_weight_pct DESC
+      LIMIT ${limit}
+    `;
+
+    const { rows } = await db.execute(query);
+
+    return (rows as any[]).map((r) => ({
+      ticker: String(r.ticker),
+      companyName: String(r.company_name || r.ticker),
+      sector: String(r.sector || "Other"),
+      holderCount: Number(r.holder_count || 0),
+      avgWeightPct: Number(r.avg_weight_pct || 0),
+      holders: Array.isArray(r.holders) ? r.holders.map(String) : [],
+    }));
+  } catch (error) {
+    console.error("Error fetching super investor consensus:", error);
     return [];
   }
 }

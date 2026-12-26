@@ -27,29 +27,52 @@ export async function getUserAssets() {
 
     const uniqueSymbols = Array.from(new Set(assets.map(a => a.symbol.toUpperCase())));
 
-    const scores = uniqueSymbols.length > 0 ? await db.query.fundamentalScores.findMany({
-        where: inArray(fundamentalScores.ticker, uniqueSymbols),
-        columns: {
-            ticker: true,
-            current_price: true,
-            prev_close: true,
-            one_day_change: true,
-            price_history: true
-        }
-    }) : [];
+    const [scores, etfs] = uniqueSymbols.length > 0
+        ? await Promise.all([
+            db.query.fundamentalScores.findMany({
+                where: inArray(fundamentalScores.ticker, uniqueSymbols),
+                columns: {
+                    ticker: true,
+                    sector: true,
+                    dividend_yield: true,
+                    beta: true,
+                    current_price: true,
+                    prev_close: true,
+                    one_day_change: true,
+                    price_history: true
+                }
+            }),
+            db.query.etfMetadata.findMany({
+                where: inArray(etfMetadata.symbol, uniqueSymbols),
+                columns: {
+                    symbol: true,
+                    asset_class: true,
+                    etf_database_category: true,
+                    annual_dividend_yield_pct: true,
+                    beta: true,
+                    previous_closing_price: true,
+                    one_day_change: true,
+                }
+            }),
+        ])
+        : [[], []];
 
-    const scoreMap = new Map(
-        scores.map(score => [score.ticker.toUpperCase(), score])
-    );
+    const scoreMap = new Map(scores.map(score => [score.ticker.toUpperCase(), score]));
+    const etfMap = new Map(etfs.map(etf => [etf.symbol.toUpperCase(), etf]));
 
     return assets.map(a => {
-        const score = scoreMap.get(a.symbol.toUpperCase());
+        const sym = a.symbol.toUpperCase();
+        const score = scoreMap.get(sym);
+        const etf = etfMap.get(sym);
         return {
             ...a,
-            current_price: score?.current_price ?? null,
-            prev_close: score?.prev_close ?? null,
-            one_day_change: score?.one_day_change ?? null,
-            price_history: score?.price_history ?? null
+            current_price: score?.current_price ?? score?.prev_close ?? etf?.previous_closing_price ?? null,
+            prev_close: score?.prev_close ?? etf?.previous_closing_price ?? null,
+            one_day_change: score?.one_day_change ?? etf?.one_day_change ?? null,
+            price_history: score?.price_history ?? null,
+            sector: score?.sector ?? etf?.etf_database_category ?? etf?.asset_class ?? "Other",
+            dividend_yield: score?.dividend_yield ?? etf?.annual_dividend_yield_pct ?? null,
+            beta: score?.beta ?? etf?.beta ?? null,
         };
     });
 }
@@ -560,4 +583,182 @@ export async function savePerformanceResultToPortfolio(portfolioId: number, resu
     );
 
     revalidatePath("/portfolio");
+}
+
+async function recalculatePortfolioWeights(ownerId: number, portfolioId: number) {
+    const holdings = await db.query.userAssets.findMany({
+        where: and(
+            eq(userAssets.owner_id, ownerId),
+            eq(userAssets.portfolio_id, portfolioId)
+        ),
+    });
+
+    if (holdings.length === 0) return;
+
+    const symbols = holdings.map(h => h.symbol.toUpperCase());
+    const [scores, etfs] = await Promise.all([
+        db.query.fundamentalScores.findMany({
+            where: inArray(fundamentalScores.ticker, symbols),
+            columns: { ticker: true, current_price: true, prev_close: true },
+        }),
+        db.query.etfMetadata.findMany({
+            where: inArray(etfMetadata.symbol, symbols),
+            columns: { symbol: true, previous_closing_price: true },
+        }),
+    ]);
+
+    const priceMap = new Map<string, number>();
+    scores.forEach(s => {
+        const p = s.current_price ?? s.prev_close;
+        if (p != null && p > 0) priceMap.set(s.ticker.toUpperCase(), p);
+    });
+    etfs.forEach(e => {
+        if (!priceMap.has(e.symbol.toUpperCase()) && e.previous_closing_price != null && e.previous_closing_price > 0) {
+            priceMap.set(e.symbol.toUpperCase(), e.previous_closing_price);
+        }
+    });
+
+    const values = holdings.map(h => {
+        const price = priceMap.get(h.symbol.toUpperCase()) ?? h.avg_cost_basis ?? 100;
+        return { id: h.id, value: Math.max(0, (h.shares ?? 0) * price) };
+    });
+
+    const total = values.reduce((acc, v) => acc + v.value, 0);
+
+    await Promise.all(
+        values.map(v =>
+            db.update(userAssets)
+                .set({
+                    weight: total > 0 ? Number((v.value / total).toFixed(4)) : Number((1 / holdings.length).toFixed(4)),
+                    updated_at: new Date(),
+                })
+                .where(and(eq(userAssets.id, v.id), eq(userAssets.owner_id, ownerId)))
+        )
+    );
+
+    // Clear stale cached performance diagnostics so the user gets fresh metrics on next track
+    await db.update(userPortfolios)
+        .set({ performance_tracking: null, updated_at: new Date() })
+        .where(and(eq(userPortfolios.id, portfolioId), eq(userPortfolios.owner_id, ownerId)));
+}
+
+export async function addHoldingToPortfolio(
+    portfolioId: number,
+    symbol: string,
+    shares: number,
+    avgCostBasis?: number | null
+) {
+    const session = await getServerSession(authOptions);
+    if (!session?.user) throw new Error("Unauthorized");
+    const ownerId = parseInt((session.user as any).id);
+    const ownerName = session.user.name || "";
+    const cleanSym = symbol.trim().toUpperCase();
+
+    if (!cleanSym || !Number.isFinite(shares) || shares <= 0) {
+        throw new Error("Valid ticker and positive share count are required");
+    }
+
+    const portfolio = await db.query.userPortfolios.findFirst({
+        where: and(eq(userPortfolios.id, portfolioId), eq(userPortfolios.owner_id, ownerId)),
+    });
+    if (!portfolio) throw new Error("Portfolio not found");
+
+    let resolvedCost = avgCostBasis != null && avgCostBasis > 0 ? avgCostBasis : null;
+    if (resolvedCost === null) {
+        const [stock] = await db
+            .select({ p: fundamentalScores.current_price, prev: fundamentalScores.prev_close })
+            .from(fundamentalScores)
+            .where(eq(fundamentalScores.ticker, cleanSym))
+            .limit(1);
+        if (stock) {
+            resolvedCost = stock.p ?? stock.prev ?? null;
+        } else {
+            const [etf] = await db
+                .select({ p: etfMetadata.previous_closing_price })
+                .from(etfMetadata)
+                .where(eq(etfMetadata.symbol, cleanSym))
+                .limit(1);
+            resolvedCost = etf?.p ?? null;
+        }
+    }
+
+    await db
+        .insert(userAssets)
+        .values({
+            portfolio_id: portfolioId,
+            symbol: cleanSym,
+            shares,
+            avg_cost_basis: resolvedCost,
+            owner_id: ownerId,
+            owner_name: ownerName,
+            updated_at: new Date(),
+        })
+        .onConflictDoUpdate({
+            target: [userAssets.owner_id, userAssets.portfolio_id, userAssets.symbol],
+            set: {
+                shares,
+                avg_cost_basis: resolvedCost,
+                updated_at: new Date(),
+            },
+        });
+
+    await recalculatePortfolioWeights(ownerId, portfolioId);
+    revalidatePath("/portfolio");
+    return { success: true };
+}
+
+export async function updatePortfolioHolding(
+    portfolioId: number,
+    symbol: string,
+    shares: number,
+    avgCostBasis?: number | null
+) {
+    const session = await getServerSession(authOptions);
+    if (!session?.user) throw new Error("Unauthorized");
+    const ownerId = parseInt((session.user as any).id);
+    const cleanSym = symbol.trim().toUpperCase();
+
+    if (!Number.isFinite(shares) || shares <= 0) {
+        throw new Error("Shares must be greater than zero");
+    }
+
+    await db
+        .update(userAssets)
+        .set({
+            shares,
+            avg_cost_basis: avgCostBasis != null && avgCostBasis > 0 ? avgCostBasis : null,
+            updated_at: new Date(),
+        })
+        .where(
+            and(
+                eq(userAssets.owner_id, ownerId),
+                eq(userAssets.portfolio_id, portfolioId),
+                eq(userAssets.symbol, cleanSym)
+            )
+        );
+
+    await recalculatePortfolioWeights(ownerId, portfolioId);
+    revalidatePath("/portfolio");
+    return { success: true };
+}
+
+export async function removeHoldingFromPortfolio(portfolioId: number, symbol: string) {
+    const session = await getServerSession(authOptions);
+    if (!session?.user) throw new Error("Unauthorized");
+    const ownerId = parseInt((session.user as any).id);
+    const cleanSym = symbol.trim().toUpperCase();
+
+    await db
+        .delete(userAssets)
+        .where(
+            and(
+                eq(userAssets.owner_id, ownerId),
+                eq(userAssets.portfolio_id, portfolioId),
+                eq(userAssets.symbol, cleanSym)
+            )
+        );
+
+    await recalculatePortfolioWeights(ownerId, portfolioId);
+    revalidatePath("/portfolio");
+    return { success: true };
 }

@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
 import { getPortfolioCandidates, savePerformanceResultToPortfolio } from "@/lib/actions/assets";
 import { analyzeDividendSnowball } from "@/controllers/ai-controller";
+import { simulateDividendSnowball } from "@/lib/finance/dividend-snowball";
 
 // Modular Subcomponents & Types
 import { 
@@ -257,106 +258,28 @@ const PerformanceTrackerDialog = ({
         handleRunDiagnostics(customBenchmark.trim() ? customBenchmark.trim().toUpperCase() : benchmark, tf);
     };
 
-    // Compounding Snowball Math Engine
-    const simulation = useMemo(() => {
-        const schedule: YearSnapshot[] = [];
-        
-        let sharePrice = 100;
-        let sharesOwned = startingPrincipal > 0 ? startingPrincipal / sharePrice : 0;
-        let annualDividendPerShare = sharePrice * (dividendYieldPct / 100);
-        
-        let totalContributed = startingPrincipal;
-        let cumulativeDividends = 0;
-        let crossoverYear: number | null = null;
-        const annualOutofPocket = monthlyContribution * 12;
-
-        const isHighYieldFund = dividendYieldPct > 10;
-        const monthlyPriceGrowthRate = Math.pow(1 + Math.max(-0.95, priceGrowthRatePct / 100), 1 / 12) - 1;
-        const annualDivGrowthMultiplier = 1 + Math.max(-0.95, dividendGrowthRatePct / 100);
-
-        for (let y = 1; y <= years; y++) {
-            if (y > 1 && !isHighYieldFund) {
-                annualDividendPerShare *= annualDivGrowthMultiplier;
-            }
-
-            let annualDivForYear = 0;
-
-            for (let m = 1; m <= 12; m++) {
-                const currentMonthlyDivPerShare = isHighYieldFund
-                    ? (sharePrice * (dividendYieldPct / 100)) / 12
-                    : annualDividendPerShare / 12;
-
-                const monthlyDiv = sharesOwned * currentMonthlyDivPerShare;
-                annualDivForYear += monthlyDiv;
-                cumulativeDividends += monthlyDiv;
-
-                totalContributed += monthlyContribution;
-
-                const cashToInvest = monthlyContribution + (dripEnabled ? monthlyDiv : 0);
-                if (cashToInvest > 0 && sharePrice > 0) {
-                    sharesOwned += cashToInvest / sharePrice;
-                }
-
-                sharePrice *= 1 + monthlyPriceGrowthRate;
-            }
-
-            const portfolioValue = sharesOwned * sharePrice;
-            const currentRunRateDivPerShare = isHighYieldFund
-                ? sharePrice * (dividendYieldPct / 100)
-                : annualDividendPerShare;
-            const runRateAnnualDividends = sharesOwned * currentRunRateDivPerShare;
-            const runRateMonthlyDividends = runRateAnnualDividends / 12;
-
-            const isCrossover = annualOutofPocket > 0 
-                ? runRateAnnualDividends >= annualOutofPocket 
-                : true;
-
-            if (isCrossover && crossoverYear === null && annualOutofPocket > 0) {
-                crossoverYear = y;
-            }
-
-            const yieldOnCost = totalContributed > 0 ? (runRateAnnualDividends / totalContributed) * 100 : 0;
-            const reinvestedGains = Math.max(0, portfolioValue - totalContributed);
-
-            schedule.push({
-                year: y,
-                portfolioValue: Math.round(portfolioValue),
-                totalContributed: Math.round(totalContributed),
-                annualDividends: Math.round(runRateAnnualDividends),
-                monthlyDividends: Math.round(runRateMonthlyDividends),
-                yieldOnCostPct: Number(yieldOnCost.toFixed(2)),
-                cumulativeDividends: Math.round(cumulativeDividends),
-                reinvestedGains: Math.round(reinvestedGains),
-                isCrossover,
-            });
-        }
-
-        const last = schedule[schedule.length - 1] || {
-            portfolioValue: 0,
-            annualDividends: 0,
-            monthlyDividends: 0,
-            yieldOnCostPct: 0,
-        };
-
-        return {
-            schedule,
-            crossoverYear,
-            finalPortfolioValue: last.portfolioValue,
-            finalAnnualDividends: last.annualDividends,
-            finalMonthlyDividends: last.monthlyDividends,
-            finalYieldOnCost: last.yieldOnCostPct,
-            totalContributed,
-            cumulativeDividends: Math.round(cumulativeDividends),
-        };
-    }, [
-        startingPrincipal,
-        monthlyContribution,
-        dividendYieldPct,
-        dividendGrowthRatePct,
-        priceGrowthRatePct,
-        years,
-        dripEnabled,
-    ]);
+    // Shared Deterministic Compounding Snowball Math Engine
+    const simulation = useMemo(
+        () =>
+            simulateDividendSnowball({
+                startingPrincipal,
+                monthlyContribution,
+                dividendYieldPct,
+                dividendGrowthRatePct,
+                priceGrowthRatePct,
+                years,
+                dripEnabled,
+            }),
+        [
+            startingPrincipal,
+            monthlyContribution,
+            dividendYieldPct,
+            dividendGrowthRatePct,
+            priceGrowthRatePct,
+            years,
+            dripEnabled,
+        ]
+    );
 
     // AI Coaching execution
     const handleRunAiCoach = async () => {
