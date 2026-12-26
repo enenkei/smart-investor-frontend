@@ -80,6 +80,13 @@ export function SuperInvestorDashboard({ investors, strategyTickers }: SuperInve
     getSuperInvestorConsensus(8).then(setConsensus).catch(() => {});
   }, []);
 
+  // Auto-select first investor once investors finish hydrating asynchronously
+  React.useEffect(() => {
+    if (!selectedCik && investors.length > 0) {
+      setSelectedCik(investors[0].cik);
+    }
+  }, [investors, selectedCik]);
+
   React.useEffect(() => {
     if (selectedCik) {
       setLoading(true);

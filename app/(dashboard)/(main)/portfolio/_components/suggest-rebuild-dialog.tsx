@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { saveOptimizationToPortfolio, getPortfolioCandidates } from "@/lib/actions/assets";
-import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
+import { useUserAssetsQuery, useInvalidatePortfolioQueries } from "@/lib/queries/use-portfolio-queries";
 import { useRouter } from "next/navigation";
 
 export interface RebuildResult {
@@ -84,7 +84,8 @@ export function SuggestRebuildDialog({
     portfolioName,
     initialResult,
 }: SuggestRebuildDialogProps) {
-    const { fetchUserPortfolios, fetchUserAssets, userAssets } = usePortfolioStore();
+    const { data: userAssets = [] } = useUserAssetsQuery();
+    const { invalidatePortfolioData } = useInvalidatePortfolioQueries();
     const router = useRouter();
 
     // Rebuild configuration parameters
@@ -234,8 +235,7 @@ export function SuggestRebuildDialog({
             );
 
             toast.success("Portfolio successfully rebalanced & updated in database!");
-            await fetchUserPortfolios();
-            await fetchUserAssets();
+            await invalidatePortfolioData();
             router.refresh();
             onOpenChange(false);
         } catch (err: any) {

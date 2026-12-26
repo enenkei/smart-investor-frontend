@@ -4,7 +4,7 @@ import * as React from "react";
 import { useSession } from "next-auth/react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
-import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
+import { useInvalidatePortfolioQueries } from "@/lib/queries/use-portfolio-queries";
 import { reseedPreBuiltStrategies, getStrategyHoldingsDetails, StrategyHoldingDetail } from "@/lib/actions/strategies";
 import StrategyCopyDialog from "./strategy-copy-dialog";
 import { Strategy, StrategyMode, STRATEGY_THEMES } from "./pre-built/types";
@@ -23,7 +23,7 @@ interface PreBuiltStrategiesProps {
 export function PreBuiltStrategies({ strategies }: PreBuiltStrategiesProps) {
   const { data: session } = useSession();
   const isAdmin = (session?.user as any)?.role === "ADMIN";
-  const { fetchStrategies } = usePortfolioStore();
+  const { invalidateStrategies } = useInvalidatePortfolioQueries();
 
   const [selectedThemeId, setSelectedThemeId] = React.useState<string>("total-return-titan");
   const [selectedMode, setSelectedMode] = React.useState<StrategyMode>("mix");
@@ -95,7 +95,7 @@ export function PreBuiltStrategies({ strategies }: PreBuiltStrategiesProps) {
     try {
       const res = await reseedPreBuiltStrategies();
       if (res.success) {
-        await fetchStrategies();
+        await invalidateStrategies();
         toast.success("Strategies recalculated successfully!", { id: toastId });
       } else {
         toast.error(`Recalculation failed: ${res.error}`, { id: toastId });

@@ -1,12 +1,13 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { getWatchlist, removeFromWatchlist } from "@/controllers/stock-data-controller";
+import { removeFromWatchlist } from "@/controllers/stock-data-controller";
+import { useWatchlistQuery, useInvalidatePortfolioQueries } from "@/lib/queries/use-portfolio-queries";
 import { Button } from "@/components/ui/button";
 import { Trash2, TrendingUp, TrendingDown, Minus } from "lucide-react";
 import { toast } from "sonner";
@@ -18,36 +19,29 @@ interface WatchlistSheetProps {
 }
 
 export function WatchlistSheet({ open, onOpenChange }: WatchlistSheetProps) {
-  const [watchlist, setWatchlist] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchWatchlist = async () => {
-    setLoading(true);
-    const data = await getWatchlist();
-    setWatchlist(data);
-    setLoading(false);
-  };
+  const { data: watchlist = [], isLoading: loading } = useWatchlistQuery();
+  const { invalidateWatchlist } = useInvalidatePortfolioQueries();
 
   useEffect(() => {
     if (open) {
-      fetchWatchlist();
+      invalidateWatchlist();
     }
-  }, [open]);
+  }, [open, invalidateWatchlist]);
 
-  // Listen for custom "watchlist-updated" event
+  // Listen for custom "watchlist-updated" event from Screener/Dialogs/Copilot
   useEffect(() => {
     const handleUpdate = () => {
-      fetchWatchlist();
+      invalidateWatchlist();
     };
     window.addEventListener("watchlist-updated", handleUpdate);
     return () => window.removeEventListener("watchlist-updated", handleUpdate);
-  }, []);
+  }, [invalidateWatchlist]);
 
   const handleRemove = async (symbol: string) => {
     const res = await removeFromWatchlist(symbol);
     if (res.success) {
       toast.success(`${symbol} removed from watchlist`);
-      fetchWatchlist();
+      await invalidateWatchlist();
     } else {
       toast.error(`Failed to remove ${symbol}`);
     }

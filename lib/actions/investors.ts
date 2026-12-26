@@ -36,12 +36,65 @@ export interface EnrichedInvestorHolding {
   isNewAddition: boolean;
 }
 
+const SUPER_INVESTOR_SEEDS = [
+  { cik: "0001067983", display_name: "Warren Buffett (Berkshire Hathaway)", legal_name: "BERKSHIRE HATHAWAY INC", investor_type: "Value / Conglomerate" },
+  { cik: "0001336528", display_name: "Bill Ackman (Pershing Square)", legal_name: "Pershing Square Capital Management, L.P.", investor_type: "Activist / Concentrated" },
+  { cik: "0001649339", display_name: "Michael Burry (Scion Asset Mgmt)", legal_name: "Scion Asset Management, LLC", investor_type: "Contrarian / Deep Value" },
+  { cik: "0001350694", display_name: "Ray Dalio (Bridgewater Associates)", legal_name: "Bridgewater Associates, LP", investor_type: "Global Macro" },
+  { cik: "0001166559", display_name: "Bill & Melinda Gates Foundation", legal_name: "BILL & MELINDA GATES FOUNDATION TRUST", investor_type: "Endowment / Long-Term" },
+  { cik: "0001536411", display_name: "Stanley Druckenmiller (Duquesne)", legal_name: "Duquesne Family Office LLC", investor_type: "Macro / Growth" },
+  { cik: "0001061768", display_name: "Seth Klarman (Baupost Group)", legal_name: "BAUPOST GROUP LLC/MA", investor_type: "Deep Value" },
+  { cik: "0001656456", display_name: "David Tepper (Appaloosa)", legal_name: "Appaloosa LP", investor_type: "Event-Driven / Value" },
+  { cik: "0001541617", display_name: "Howard Marks (Oaktree Capital)", legal_name: "Oaktree Capital Management LP", investor_type: "Distressed / Value" },
+  { cik: "0001037389", display_name: "Renaissance Technologies", legal_name: "RENAISSANCE TECHNOLOGIES LLC", investor_type: "Quantitative" },
+  { cik: "0001697748", display_name: "Cathie Wood (ARK Invest)", legal_name: "ARK Investment Management LLC", investor_type: "Disruptive Growth" },
+  { cik: "0001423053", display_name: "Ken Griffin (Citadel Advisors)", legal_name: "CITADEL ADVISORS LLC", investor_type: "Multi-Strategy" },
+  { cik: "0001103804", display_name: "Terry Smith (Fundsmith)", legal_name: "Fundsmith LLP", investor_type: "Quality Compounders" },
+  { cik: "0001766504", display_name: "Li Lu (Himalaya Capital)", legal_name: "Himalaya Capital Management LLC", investor_type: "Long-Term Value" },
+  { cik: "0001510387", display_name: "Chase Coleman (Tiger Global)", legal_name: "TIGER GLOBAL MANAGEMENT LLC", investor_type: "Tech / Growth" },
+] as const;
+
+export async function seedInvestorDirectory() {
+  try {
+    const now = new Date();
+    await db
+      .insert(investorDirectory)
+      .values(
+        SUPER_INVESTOR_SEEDS.map((inv) => ({
+          cik: inv.cik,
+          display_name: inv.display_name,
+          legal_name: inv.legal_name,
+          investor_type: inv.investor_type,
+          is_active: true,
+          last_sync_date: now,
+          updated_at: now,
+        }))
+      )
+      .onConflictDoNothing({ target: investorDirectory.cik });
+
+    return { success: true, count: SUPER_INVESTOR_SEEDS.length };
+  } catch (error: any) {
+    console.error("Error seeding investor_directory:", error);
+    return { success: false, error: error.message };
+  }
+}
+
 export async function getInvestors() {
   try {
-    return await db.query.investorDirectory.findMany({
+    let rows = await db.query.investorDirectory.findMany({
       where: eq(investorDirectory.is_active, true),
       orderBy: [asc(investorDirectory.display_name)],
     });
+
+    if (!rows || rows.length === 0) {
+      await seedInvestorDirectory();
+      rows = await db.query.investorDirectory.findMany({
+        where: eq(investorDirectory.is_active, true),
+        orderBy: [asc(investorDirectory.display_name)],
+      });
+    }
+
+    return rows;
   } catch (error) {
     console.error("Error fetching investors:", error);
     return [];

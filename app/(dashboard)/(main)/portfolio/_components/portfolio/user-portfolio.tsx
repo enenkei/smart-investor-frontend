@@ -30,7 +30,11 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import { CardHeader, CardTitle } from "@/components/ui/card";
-import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
+import {
+    useUserAssetsQuery,
+    useUserPortfoliosQuery,
+    useInvalidatePortfolioQueries,
+} from "@/lib/queries/use-portfolio-queries";
 import { TickerCombobox } from "@/components/shared/ticker-combobox";
 import { computePortfolioSummary, type PortfolioPositionInput } from "@/lib/finance/portfolio-summary";
 
@@ -47,8 +51,9 @@ const SECTOR_BAR_COLORS = [
 const UserPortfolio = (props: { setPortfolioId: (id: number) => void }) => {
     const { setPortfolioId } = props;
     const [selectedPortfolioId, setSelectedPortfolioId] = useState<string>();
-    const [assets, setAssets] = useState<Asset[]>([]);
-    const { fetchUserPortfolios, fetchUserAssets, fetchWatchlist, userAssets, userPortfolios } = usePortfolioStore();
+    const { data: userAssets } = useUserAssetsQuery();
+    const { data: userPortfolios } = useUserPortfoliosQuery();
+    const { invalidatePortfolioData, invalidateWatchlist } = useInvalidatePortfolioQueries();
 
     // Add holding inline state
     const [showAddHolding, setShowAddHolding] = useState(false);
@@ -66,19 +71,16 @@ const UserPortfolio = (props: { setPortfolioId: (id: number) => void }) => {
     const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
 
     useEffect(() => {
-        if (userPortfolios.length > 0 && !selectedPortfolioId) {
+        if (userPortfolios && userPortfolios.length > 0 && !selectedPortfolioId) {
             const firstId = userPortfolios[0].id.toString();
-            handlePortfolioChange(firstId);
+            setSelectedPortfolioId(firstId);
+            setPortfolioId(Number(firstId));
         }
-    }, [userPortfolios, selectedPortfolioId]);
+    }, [userPortfolios, selectedPortfolioId, setPortfolioId]);
 
-    useEffect(() => {
-        if (selectedPortfolioId) {
-            const filtered = userAssets.filter(p => p.portfolio_id === Number(selectedPortfolioId)) as Asset[];
-            setAssets(filtered);
-        } else {
-            setAssets([]);
-        }
+    const assets = useMemo<Asset[]>(() => {
+        if (!selectedPortfolioId || !userAssets) return [];
+        return userAssets.filter(p => p.portfolio_id === Number(selectedPortfolioId)) as Asset[];
     }, [userAssets, selectedPortfolioId]);
 
     const handlePortfolioChange = (id: string) => {
@@ -92,7 +94,7 @@ const UserPortfolio = (props: { setPortfolioId: (id: number) => void }) => {
         try {
             await deletePortfolio(Number(selectedPortfolioId));
             toast.success("Portfolio deleted successfully");
-            await Promise.all([fetchUserPortfolios(), fetchUserAssets(), fetchWatchlist()]);
+            await Promise.all([invalidatePortfolioData(), invalidateWatchlist()]);
             setSelectedPortfolioId(undefined);
             setPortfolioId(0);
         } catch (error: any) {
@@ -115,7 +117,7 @@ const UserPortfolio = (props: { setPortfolioId: (id: number) => void }) => {
         setIsMutatingHolding(true);
         try {
             await addHoldingToPortfolio(Number(selectedPortfolioId), addSymbol, sharesNum, costNum);
-            await Promise.all([fetchUserAssets(), fetchUserPortfolios()]);
+            await invalidatePortfolioData();
             toast.success(`Saved ${addSymbol.toUpperCase()} (${sharesNum} shares)`);
             setAddSymbol("");
             setAddShares("10");
@@ -146,7 +148,7 @@ const UserPortfolio = (props: { setPortfolioId: (id: number) => void }) => {
         setIsMutatingHolding(true);
         try {
             await updatePortfolioHolding(Number(selectedPortfolioId), editingAsset.symbol, sharesNum, costNum);
-            await Promise.all([fetchUserAssets(), fetchUserPortfolios()]);
+            await invalidatePortfolioData();
             toast.success(`Updated ${editingAsset.symbol}`);
             setEditingAsset(null);
         } catch (err: any) {
@@ -161,7 +163,7 @@ const UserPortfolio = (props: { setPortfolioId: (id: number) => void }) => {
         setIsMutatingHolding(true);
         try {
             await removeHoldingFromPortfolio(Number(selectedPortfolioId), asset.symbol);
-            await Promise.all([fetchUserAssets(), fetchUserPortfolios()]);
+            await invalidatePortfolioData();
             toast.success(`Removed ${asset.symbol} from portfolio`);
         } catch (err: any) {
             toast.error(err.message || "Failed to remove holding");
@@ -193,7 +195,7 @@ const UserPortfolio = (props: { setPortfolioId: (id: number) => void }) => {
         return computePortfolioSummary(positions);
     }, [assets]);
 
-    const selectedPortfolio = userPortfolios.find(p => p.id === Number(selectedPortfolioId));
+    const selectedPortfolio = (userPortfolios ?? []).find(p => p.id === Number(selectedPortfolioId));
     const selectedPortfolioName = selectedPortfolio?.name;
 
     return (
@@ -210,7 +212,7 @@ const UserPortfolio = (props: { setPortfolioId: (id: number) => void }) => {
                                 <SelectValue placeholder="Select a portfolio" />
                             </SelectTrigger>
                             <SelectContent className="rounded-none border-border/60">
-                                {userPortfolios.map((p) => (
+                                {(userPortfolios ?? []).map((p) => (
                                     <SelectItem key={p.id} value={p.id.toString()} className="rounded-none font-mono text-xs">
                                         {p.name}
                                     </SelectItem>

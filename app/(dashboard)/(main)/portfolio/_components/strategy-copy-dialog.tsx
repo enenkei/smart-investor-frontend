@@ -12,7 +12,7 @@ import { PortfolioCandidate, saveOptimizationToPortfolio, getPortfolioCandidates
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { OptimizedPortfolio } from "@/lib/data-types";
-import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
+import { useInvalidatePortfolioQueries } from "@/lib/queries/use-portfolio-queries";
 import { CopySetupForm } from "./copy-dialog/copy-setup-form";
 import { CopyResultsView } from "./copy-dialog/copy-results-view";
 
@@ -29,7 +29,7 @@ export default function StrategyCopyDialog({
   strategyName,
   tickers,
 }: StrategyCopyDialogProps) {
-  const { fetchAll } = usePortfolioStore();
+  const { invalidateAll } = useInvalidatePortfolioQueries();
 
   const [portfolioName, setPortfolioName] = React.useState<string>(strategyName);
   const [budget, setBudget] = React.useState<string>("10000");
@@ -153,7 +153,7 @@ export default function StrategyCopyDialog({
       toast.success(`Portfolio "${finalName}" successfully created!`);
       onOpenChange(false);
       setOptimizationResult(null);
-      await fetchAll();
+      await invalidateAll();
     } catch (err: any) {
       toast.error(err.message || "Failed to save portfolio");
     } finally {

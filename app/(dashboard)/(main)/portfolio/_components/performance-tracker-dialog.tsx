@@ -13,7 +13,7 @@ import {
     PieChart 
 } from "lucide-react";
 import { toast } from "sonner";
-import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
+import { useUserAssetsQuery, useInvalidatePortfolioQueries } from "@/lib/queries/use-portfolio-queries";
 import { getPortfolioCandidates, savePerformanceResultToPortfolio } from "@/lib/actions/assets";
 import { analyzeDividendSnowball } from "@/controllers/ai-controller";
 import { simulateDividendSnowball } from "@/lib/finance/dividend-snowball";
@@ -58,7 +58,8 @@ const PerformanceTrackerDialog = ({
     initialResult,
     onResultUpdated 
 }: PerformanceTrackerDialogProps) => {
-    const { userAssets, fetchUserPortfolios } = usePortfolioStore();
+    const { data: userAssets = [] } = useUserAssetsQuery();
+    const { invalidateUserPortfolios } = useInvalidatePortfolioQueries();
 
     // Active Tab state
     const [activeMainTab, setActiveMainTab] = useState<"historical" | "snowball" | "attribution">("historical");
@@ -166,7 +167,7 @@ const PerformanceTrackerDialog = ({
 
                 try {
                     await savePerformanceResultToPortfolio(portfolioId, data);
-                    await fetchUserPortfolios();
+                    await invalidateUserPortfolios();
                     toast.success(`Diagnostics refreshed against ${targetBenchmark} (${targetTimeframe.toUpperCase()})`);
                 } catch (dbErr: any) {
                     console.error("Failed to save performance data to database:", dbErr);
@@ -179,7 +180,7 @@ const PerformanceTrackerDialog = ({
         } finally {
             setIsCalculating(false);
         }
-    }, [portfolioId, benchmark, customBenchmark, timeframe, riskFreeRate, userAssets, onResultUpdated, fetchUserPortfolios]);
+    }, [portfolioId, benchmark, customBenchmark, timeframe, riskFreeRate, userAssets, onResultUpdated, invalidateUserPortfolios]);
 
     // Auto-calculate if dialog opens without result
     useEffect(() => {

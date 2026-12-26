@@ -4,16 +4,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PreBuiltStrategies } from "./pre-built-strategies";
 import { SuperInvestorDashboard } from "./super-investor-dashboard";
 import BuildPortfolio from "./build-portfolio";
-import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
-import { useEffect } from "react";
+import { useStrategiesQuery, useInvestorsQuery } from "@/lib/queries/use-portfolio-queries";
 
 export default function PortfolioClient() {
-    const { strategies, investors, fetchAll } = usePortfolioStore();
-
-    useEffect(() => {
-        fetchAll();
-    }, []);
-
+    const { data: strategies = [] } = useStrategiesQuery();
+    const { data: investors = [] } = useInvestorsQuery();
 
     const strategyTickers = new Set(strategies.flatMap(s => s.tickers));
 

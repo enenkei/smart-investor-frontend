@@ -20,7 +20,12 @@ import { toast } from "sonner";
 import PortfolioOptimizerDialog from "./portfolio-optimizer-dialog";
 import { OptimizedPortfolio } from "@/lib/data-types";
 import UserPortfolio from "./portfolio/user-portfolio";
-import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
+import {
+    useWatchlistQuery,
+    useUserAssetsQuery,
+    useUserPortfoliosQuery,
+    useInvalidatePortfolioQueries,
+} from "@/lib/queries/use-portfolio-queries";
 import Watchlist from "./watchlist";
 import PerformanceTrackerDialog from "./performance-tracker-dialog";
 import { TickerCombobox } from "@/components/shared/ticker-combobox";
@@ -31,7 +36,10 @@ import { Sparkles } from "lucide-react";
 const BuildPortfolio = () => {
     const [newSymbol, setNewSymbol] = useState("");
     const [isPending, startTransition] = useTransition();
-    const { watchlist, fetchWatchlist, userAssets, userPortfolios, fetchUserPortfolios, fetchUserAssets } = usePortfolioStore();
+    const { data: watchlist = [] } = useWatchlistQuery();
+    const { data: userAssets = [] } = useUserAssetsQuery();
+    const { data: userPortfolios = [] } = useUserPortfoliosQuery();
+    const { invalidateWatchlist, invalidateUserPortfolios, invalidateUserAssets } = useInvalidatePortfolioQueries();
 
     // Portfolio optimizer state
     const [dialogOpen, setDialogOpen] = useState(false);
@@ -136,7 +144,7 @@ const BuildPortfolio = () => {
 
                 try {
                     await savePerformanceResultToPortfolio(portfolio_id, data);
-                    await fetchUserPortfolios();
+                    await invalidateUserPortfolios();
                     toast.success("Performance diagnostics successfully saved to database!");
                 } catch (dbErr: any) {
                     console.error("Failed to save performance data to database:", dbErr);
@@ -163,7 +171,7 @@ const BuildPortfolio = () => {
         startTransition(async () => {
             try {
                 await addAsset(target);
-                await fetchWatchlist();
+                await invalidateWatchlist();
                 setNewSymbol("");
                 toast.success(`${target} added to watchlist`);
             } catch (error) {
@@ -342,8 +350,7 @@ const BuildPortfolio = () => {
                 userPortfolios={userPortfolios}
                 onPortfolioCreated={async (newId) => {
                     setPortfolio_id(newId);
-                    await fetchUserPortfolios();
-                    await fetchUserAssets();
+                    await Promise.all([invalidateUserPortfolios(), invalidateUserAssets()]);
                 }}
                 onSelectionClear={() => setSelectedTickers([])}
             />

@@ -1,5 +1,5 @@
 import { useState, useMemo, useTransition, useCallback } from "react";
-import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
+import { useWatchlistQuery, useInvalidatePortfolioQueries } from "@/lib/queries/use-portfolio-queries";
 import {
     deleteAsset,
     deleteMultipleWatchlistItems,
@@ -26,7 +26,8 @@ export function useWatchlist({
     handleClearAll: externalHandleClearAll,
     isPending: externalIsPending,
 }: WatchlistProps) {
-    const { watchlist: storeWatchlist, fetchWatchlist } = usePortfolioStore();
+    const { data: storeWatchlist = [] } = useWatchlistQuery();
+    const { invalidateWatchlist } = useInvalidatePortfolioQueries();
     const rawWatchlist = (externalWatchlist ?? storeWatchlist) as EnrichedWatchlistItem[];
 
     const [internalPending, startTransition] = useTransition();
@@ -159,7 +160,7 @@ export function useWatchlist({
             startTransition(async () => {
                 try {
                     await deleteAsset(symbol);
-                    await fetchWatchlist();
+                    await invalidateWatchlist();
                     onSelectionChange(selectedSymbols.filter((s) => s !== symbol));
                     toast.success(`${symbol} removed from watchlist`);
                 } catch {
@@ -167,7 +168,7 @@ export function useWatchlist({
                 }
             });
         },
-        [externalHandleDelete, fetchWatchlist, onSelectionChange, selectedSymbols]
+        [externalHandleDelete, invalidateWatchlist, onSelectionChange, selectedSymbols]
     );
 
     const performDeleteSelected = useCallback(() => {
@@ -179,14 +180,14 @@ export function useWatchlist({
         startTransition(async () => {
             try {
                 await deleteMultipleWatchlistItems(selectedSymbols);
-                await fetchWatchlist();
+                await invalidateWatchlist();
                 onSelectionChange([]);
                 toast.success(`${selectedSymbols.length} assets removed`);
             } catch {
                 toast.error("Failed to remove selected assets");
             }
         });
-    }, [selectedSymbols, externalHandleDeleteSelected, fetchWatchlist, onSelectionChange]);
+    }, [selectedSymbols, externalHandleDeleteSelected, invalidateWatchlist, onSelectionChange]);
 
     const performClearAll = useCallback(() => {
         if (externalHandleClearAll) {
@@ -196,14 +197,14 @@ export function useWatchlist({
         startTransition(async () => {
             try {
                 await clearWatchlist();
-                await fetchWatchlist();
+                await invalidateWatchlist();
                 onSelectionChange([]);
                 toast.success("Watchlist cleared");
             } catch {
                 toast.error("Failed to clear watchlist");
             }
         });
-    }, [externalHandleClearAll, fetchWatchlist, onSelectionChange]);
+    }, [externalHandleClearAll, invalidateWatchlist, onSelectionChange]);
 
     // Dialog prompts
     const requestDeleteOne = useCallback(

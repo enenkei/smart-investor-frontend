@@ -29,7 +29,7 @@ import {
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { OptimizedPortfolio } from "@/lib/data-types";
-import { usePortfolioStore } from "@/lib/store/use-portfolio-store";
+import { useInvalidatePortfolioQueries } from "@/lib/queries/use-portfolio-queries";
 import AutoOptimizer from "./manual/auto-optimizer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -102,7 +102,7 @@ const PortfolioOptimizerDialog = (props: Props) => {
         initialIncludeTickers,
     } = props;
     const router = useRouter();
-    const { fetchAll } = usePortfolioStore();
+    const { invalidateAll } = useInvalidatePortfolioQueries();
 
     // build-from-goal parameters
     const [totalBudget, setTotalBudget] = useState("10000");
@@ -299,7 +299,7 @@ const PortfolioOptimizerDialog = (props: Props) => {
             toast.error(err.message || "Failed to save portfolio");
         } finally {
             setIsSaving(false);
-            fetchAll();
+            invalidateAll();
         }
     };
 
